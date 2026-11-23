@@ -438,11 +438,32 @@ function secNo(id) { for (let gi = 0; gi < RAIL.length; gi++) { const ii = RAIL[
 function pageHead(id, title, desc) {
   return [h('div.page-head', h('span.n', secNo(id)), h('h1', title)), desc ? h('p.page-desc', { html: desc }) : null];
 }
+let lastRendered = null;
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)');
 function renderPage() {
   const page = clear($('#page'));
   const fn = PAGES[S.page] || PAGES.dash;
   page.classList.toggle('wide', ['dash', 'nodes', 'node', 'vs-global', 'vs-node', 'commands', 'ota', 'variables'].includes(S.page));
+  const key = `${S.page}:${S.pageArg || ''}`;
+  const fresh = key !== lastRendered; lastRendered = key;
   add(page, [fn(S.pageArg)]);
+  if (fresh) { page.classList.remove('enter'); void page.offsetWidth; page.classList.add('enter'); $('#doc').scrollTop = 0; }
+  countUp(page);
+}
+/* Numbers marked with data-count tick up from 0 the first time they appear. */
+const COUNTED = new Set();
+function countUp(root) {
+  for (const el of root.querySelectorAll('[data-count]')) {
+    const to = Number(el.dataset.count), id = el.dataset.countId || '';
+    if (!isFinite(to) || REDUCED.matches || (id && COUNTED.has(id))) continue;
+    if (id) COUNTED.add(id);
+    const t0 = performance.now(), dur = 900, fmt = (n) => Math.round(n).toLocaleString();
+    // The final value is always written by the timer, even if frames never run (hidden window).
+    let done = false;
+    const finish = () => { done = true; el.textContent = fmt(to); };
+    const step = (t) => { if (done) return; const k = Math.max(0, Math.min(1, (t - t0) / dur)); el.textContent = fmt(to * (1 - Math.pow(2, -10 * k))); if (k < 1) requestAnimationFrame(step); else finish(); };
+    requestAnimationFrame(step); setTimeout(finish, dur + 80);
+  }
 }
 
 /* ================================================================ header */
@@ -578,22 +599,23 @@ PAGES.dash = () => {
   /* fleet hero */
   const seg = (key, v, cls) => v ? h('button.fseg', { class: cls, style: { flexGrow: String(v) }, title: `${STATUS_LABEL[key]}: ${v}`, onclick: () => { S.nodeFilter = key; saveState(); go('nodes'); } }) : null;
   const legend = (key, v, cls, hint) => h('button.fleg', { onclick: () => { S.nodeFilter = key; saveState(); go('nodes'); } },
-    h('span.sw', { class: cls }), h('span.fl-k', STATUS_LABEL[key]), h('span.fl-v', String(v)), h('span.fl-p', n.all ? `${Math.round((v / n.all) * 100)}%` : ''), hint ? h('span.fl-h', hint) : null);
+    h('span.sw', { class: cls }), h('span.fl-k', STATUS_LABEL[key]), h('span.fl-v', { 'data-count': String(v), 'data-count-id': `fl-${key}` }, String(v)), h('span.fl-p', n.all ? `${Math.round((v / n.all) * 100)}%` : ''), hint ? h('span.fl-h', hint) : null);
   wrap.append(h('section.hero',
     h('div.hero-main',
-      h('div.hero-v', String(n.all), h('span', n.all === 1 ? 'device' : 'devices')),
+      h('div.hero-v', h('b', { 'data-count': String(n.all), 'data-count-id': 'hero' }, String(n.all)), h('span', n.all === 1 ? 'device' : 'devices')),
       h('div.hero-sub', `${bound} bound · ${n.all ? Math.round((n.online / n.all) * 100) : 0}% online now`)),
     h('div.hero-fleet',
       h('div.fbar', seg('online', n.online, 'on'), seg('offline', n.offline, 'off'), seg('never', never, 'never')),
       h('div.flegs', legend('online', n.online, 'on', 'contact in 5 min'), legend('offline', n.offline, 'off', 'has a last heartbeat'), legend('never', never, 'never', 'no heartbeat')))));
 
   if (!d) { wrap.append(h('p.empty-note', 'Reading activity…')); setTimeout(() => loadDash(), 0); return wrap; }
+  if (!COUNTED.has('dash-in')) { COUNTED.add('dash-in'); wrap.classList.add('dash-in'); }
   if (Date.now() - d.at > 10 * 60e3 && !dashLoading) setTimeout(() => loadDash(), 0);
 
   /* KPI row */
   const vars24 = d.vars.filter((v) => v.n24 > 0).length;
   const active24 = Object.values(d.nodeLast).filter((t) => Date.now() - t < 864e5).length;
-  const kpi = (k, v, hint, onclick) => h(onclick ? 'button.kpi.link' : 'div.kpi', { onclick }, h('div.kpi-k', k), h('div.kpi-v', v), hint ? h('div.kpi-h', hint) : null);
+  const kpi = (k, v, hint, onclick) => { const num = Number(String(v).replace(/,/g, '')); return h(onclick ? 'button.kpi.link' : 'div.kpi', { onclick }, h('div.kpi-k', k), h('div.kpi-v', isFinite(num) && v !== '—' ? { 'data-count': String(num), 'data-count-id': `kpi-${k}` } : null, v), hint ? h('div.kpi-h', hint) : null); };
   const bytes = (b) => b == null ? '' : b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.round(b / 1e3)} kB`;
   wrap.append(h('div.kpis',
     kpi('Data points', d.points24.toLocaleString(), d.pointsCapped ? `24 h, sampled from 200 series` : `24 h, ${d.pointsSeries} series`),
@@ -653,7 +675,7 @@ function hbChart(hb) {
     const bx = m.l + i * bw + 2, w = Math.max(2, bw - 4), y = Y(x.count), hgt = H - m.b - y;
     const g = el('g', { class: 'hbg', tabindex: '0' });
     g.append(el('rect', { x: m.l + i * bw, y: m.t, width: bw, height: H - m.t - m.b, class: 'hit' }));
-    if (x.count) g.append(el('path', { d: `M${bx},${H - m.b}V${y + 4}q0,-4 4,-4h${w - 8}q4,0 4,4V${H - m.b}Z`, class: 'bar' }));
+    if (x.count) g.append(el('path', { d: `M${bx},${H - m.b}V${y + 4}q0,-4 4,-4h${w - 8}q4,0 4,4V${H - m.b}Z`, class: 'bar', style: `--i:${i}` }));
     if (i % 2 === (hb.length - 1) % 2) svg.append(el('text', { x: bx + w / 2, y: H - 8, 'text-anchor': 'middle', class: 'ax' }, `${d.toLocaleString('en', { month: 'short' })} ${d.getDate()}`));
     const show = () => { tip.hidden = false; clear(tip).append(h('div.tv', `${x.count.toLocaleString()} heartbeats`), h('div.tt', `${d.toDateString()} · ${x.nodes} node${x.nodes === 1 ? '' : 's'} active`)); tip.style.left = `${((bx + w / 2) / W) * 100}%`; tip.style.top = `${(Math.min(y, H - m.b - 20) / H) * 100}%`; };
     g.addEventListener('pointerenter', show); g.addEventListener('focus', show);

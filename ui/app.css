@@ -601,9 +601,6 @@ body { background: var(--canvas); font-size: 14px; letter-spacing: 0.002em; }
 /* header */
 .head { background: var(--sheet); border-bottom: 1px solid var(--edge); box-shadow: var(--lift); position: relative; z-index: 2; }
 .brand { align-items: center; }
-.brand .mark { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--blue); color: oklch(0.99 0 0); }
-.brand .mark .i { width: 17px; height: 17px; stroke-width: 1.8; }
-:root[data-theme="dark"] .brand .mark { color: oklch(0.17 0.02 258); }
 .brand b { font-size: 15.5px; font-weight: 700; letter-spacing: -0.005em; }
 .profile-pick { border-radius: 9px; background: var(--paper-2); border-color: transparent; }
 .profile-pick:hover { border-color: var(--rule); }
@@ -801,7 +798,6 @@ tr.picked:hover td { background: var(--blue-wash-2); }
 .btn.danger.solid:disabled { opacity: 0.45; }
 :root[data-theme="dark"] .btn.danger.solid { color: oklch(0.17 0.02 258); }
 .ntab th:nth-child(3) { width: 20%; } .ntab th:nth-child(4) { width: auto; } .ntab th:nth-child(5) { width: 19%; } .ntab th:nth-child(6) { width: 18%; } .ntab th:nth-child(7) { width: 86px; }
-img.mark { display: block; width: 28px; height: 28px; background: none; border-radius: 0; }
 
 /* ================================================================ Brand, v3 */
 :root { --brand: #1FA2FF; --brand-deep: oklch(0.5 0.16 245); --brand-glow: oklch(0.72 0.15 240 / 0.16); }
@@ -1006,3 +1002,62 @@ table.vtab th { white-space: nowrap; }
 .vs-tab tr:hover td.x .btn, .vs-tab tr:focus-within td.x .btn, .vs-tab tr.armed td.x .btn, .vs-tab td.x .btn:focus-visible { opacity: 1; }
 @media (hover: none) { .vs-tab td.x .btn { opacity: 1; } }
 .vs-tab tr.grp td { padding-top: 16px; }
+
+/* ================================================================ Motion
+   One authored moment: the Overview assembling itself. Everything else is quiet:
+   a short page fade-in, eased hovers, and the logo drawing in once at launch. */
+:root { --ease-out: cubic-bezier(0.16, 1, 0.3, 1); }
+.hero-v b { font: inherit; }
+
+/* page change */
+.page.enter > * { animation: page-in 0.38s var(--ease-out) both; }
+@keyframes page-in { from { opacity: 0; transform: translateY(6px); } }
+
+/* logo: dots slide in, chevron settles */
+.brand svg.mark path, .brand svg.mark circle, .brand svg.mark rect { animation: mark-in 0.7s var(--ease-out) both; }
+.brand svg.mark > g > :nth-child(1) { animation-delay: 0.12s; }
+.brand svg.mark > g > :nth-child(n+2) { animation-delay: calc(0.2s + 0.035s * var(--n, 1)); }
+@keyframes mark-in { from { opacity: 0; transform: translateX(-6px); } }
+.brand svg.word { animation: word-in 0.8s var(--ease-out) 0.25s both; }
+@keyframes word-in { from { opacity: 0; clip-path: inset(0 100% 0 0); } to { opacity: 1; clip-path: inset(0 0 0 0); } }
+.brand:hover svg.mark { transform: translateX(2px); }
+.brand svg.mark { transition: transform 0.4s var(--ease-out); }
+
+/* overview assembling */
+.dash-in .hero, .dash-in .kpi, .dash-in .dcard { animation: rise 0.6s var(--ease-out) both; }
+.dash-in .kpi:nth-child(1) { animation-delay: 0.08s; } .dash-in .kpi:nth-child(2) { animation-delay: 0.12s; }
+.dash-in .kpi:nth-child(3) { animation-delay: 0.16s; } .dash-in .kpi:nth-child(4) { animation-delay: 0.2s; }
+.dash-in .kpi:nth-child(5) { animation-delay: 0.24s; }
+.dash-in .dgrid:nth-of-type(1) .dcard { animation-delay: 0.3s; }
+.dash-in .dgrid ~ .dgrid .dcard { animation-delay: 0.4s; }
+@keyframes rise { from { opacity: 0; transform: translateY(10px); filter: blur(3px); } }
+.dash-in .fbar .fseg { animation: grow-x 0.9s var(--ease-out) 0.15s both; transform-origin: left center; }
+@keyframes grow-x { from { transform: scaleX(0); } }
+.dash-in .hbsvg .bar { transform-box: fill-box; transform-origin: 50% 100%; animation: grow-y 0.7s var(--ease-out) both; animation-delay: calc(0.35s + var(--i, 0) * 0.035s); }
+@keyframes grow-y { from { transform: scaleY(0); } }
+.dash-in .lsb-fill, .dash-in .vb-fill { animation: grow-x 0.8s var(--ease-out) 0.45s both; transform-origin: left center; }
+.dash-in .ritem { animation: page-in 0.5s var(--ease-out) both; }
+.dash-in .ritem:nth-child(2) { animation-delay: 0.5s; } .dash-in .ritem:nth-child(3) { animation-delay: 0.54s; } .dash-in .ritem:nth-child(4) { animation-delay: 0.58s; }
+.dash-in .ritem:nth-child(n+5) { animation-delay: 0.62s; } .dash-in .ritem:nth-child(1) { animation-delay: 0.46s; }
+.hero::after { animation: drift 1.4s var(--ease-out) both; }
+@keyframes drift { from { opacity: 0; transform: translate(24px, 12px) rotate(-4deg); } }
+
+/* data bars elsewhere fill in on first draw */
+.vr-fill, .p7bar span { animation: grow-x 0.7s var(--ease-out) both; transform-origin: left center; }
+
+/* heartbeat bars lift on hover */
+.hbsvg .bar { transition: fill 0.15s, opacity 0.15s; }
+.hbsvg:hover .hbg:not(:hover) .bar { opacity: 0.55; }
+
+/* hovers ease instead of snapping */
+.rail a, .rail button, .btn, .ritem, .vrank, .fleg, .ntab tbody tr td, .ftab tr td { transition: background-color 0.16s var(--ease-out), border-color 0.16s, color 0.16s, box-shadow 0.2s; }
+.btn:active { transform: translateY(1px); }
+.toast { transition: opacity 0.25s var(--ease-out), transform 0.35s var(--ease-out); }
+
+/* online dots breathe softly, once every few seconds */
+.dot.on { animation: breathe 3.2s ease-in-out infinite; }
+@keyframes breathe { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklch, var(--green) 0%, transparent); } 50% { box-shadow: 0 0 0 3px color-mix(in oklch, var(--green) 22%, transparent); } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
