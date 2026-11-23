@@ -44,6 +44,17 @@ cargo run --release
 
 To install it as a desktop app for your user (no sudo), run `./tools/install-desktop.sh`. It builds the release binary, copies it to `~/.local/bin`, and adds "Anedya Suite" to your app launcher. Run it again after any change to rebuild and reinstall.
 
+## Windows
+
+Releases for Windows 10 and 11 are built by GitHub Actions (`.github/workflows/windows-release.yml`) whenever a `v*` tag is pushed. Each release has:
+- `Anedya Suite_<version>_x64-setup.exe`: installer for your user only, no admin rights needed.
+- `Anedya Suite_<version>_x64_en-US.msi`: for managed or system-wide installs.
+- `AnedyaSuite-portable.exe`: runs without installing.
+
+Windows 11 already includes WebView2. On older systems the installer downloads it. The builds are not code-signed, so SmartScreen shows "Windows protected your PC" the first time; choose **More info**, then **Run anyway**. Settings are stored in `%APPDATA%\io.anedya.suite\`.
+
+To cut a release: bump `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, then `git tag vX.Y.Z && git push --tags`.
+
 ## API behaviour that differs from the docs
 
 These were checked against the live API:
