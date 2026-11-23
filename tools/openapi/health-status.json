@@ -1,0 +1,218 @@
+{
+ "tags": [
+  "Device Health"
+ ],
+ "description": "Get health status of one or more devices.\n\n## MQTT Topic\n```\n$anedya/device/{deviceid}/heartbeat/json\n```",
+ "operationId": "health-status",
+ "requestBody": {
+  "content": {
+   "application/json": {
+    "schema": {
+     "type": "object",
+     "properties": {
+      "nodes": {
+       "type": "array",
+       "description": "Array of node IDs to check health for",
+       "items": {
+        "type": "string",
+        "format": "uuid"
+       }
+      },
+      "lastContactThreshold": {
+       "type": "integer",
+       "description": "Threshold in seconds to consider a device offline if no contact is made."
+      }
+     },
+     "required": [
+      "nodes"
+     ]
+    }
+   }
+  }
+ },
+ "responses": {
+  "200": {
+   "description": "OK",
+   "content": {
+    "application/json": {
+     "schema": {
+      "allOf": [
+       {
+        "type": "object",
+        "title": "BaseResponse",
+        "description": "Standard response structure returned by all API endpoints",
+        "properties": {
+         "success": {
+          "type": "boolean",
+          "description": "Indicates whether the request was successful"
+         },
+         "error": {
+          "type": "string",
+          "description": "Error message if the request failed, empty if successful"
+         },
+         "errcode": {
+          "type": "integer",
+          "description": "Legacy error code (deprecated, use reasonCode instead)",
+          "deprecated": true
+         },
+         "reasonCode": {
+          "type": "string",
+          "description": "Machine-readable error code for programmatic error handling"
+         }
+        },
+        "required": [
+         "success"
+        ]
+       },
+       {
+        "type": "object",
+        "properties": {
+         "data": {
+          "type": "object",
+          "description": "Object containing health status keyed by node ID",
+          "additionalProperties": {
+           "type": "object",
+           "properties": {
+            "online": {
+             "type": "boolean",
+             "description": "Whether the device is online"
+            },
+            "lastHeartbeat": {
+             "type": "integer",
+             "description": "Unix timestamp of the last heartbeat received"
+            }
+           }
+          }
+         }
+        }
+       }
+      ]
+     }
+    }
+   }
+  }
+ },
+ "security": [
+  {
+   "Authorization": []
+  }
+ ],
+ "method": "post",
+ "path": "/health/status",
+ "servers": [
+  {
+   "url": "https://api.{Region}.anedya.io/{API Version}",
+   "description": "Anedya v1 APIs",
+   "variables": {
+    "API Version": {
+     "description": "API Version",
+     "default": "v1",
+     "enum": [
+      "v1"
+     ]
+    },
+    "Region": {
+     "description": "Anedya region",
+     "default": "ap-in-1",
+     "enum": [
+      "ap-in-1"
+     ]
+    }
+   }
+  },
+  {
+   "url": "https://{Custom Domain}/{API Version}",
+   "description": "Custom domain configured in your Anedya Project",
+   "variables": {
+    "Custom Domain": {
+     "description": "Your custom domain (e.g., api.yourcompany.com)",
+     "default": "api.example.com"
+    },
+    "API Version": {
+     "description": "API Version",
+     "default": "v1",
+     "enum": [
+      "v1"
+     ]
+    }
+   }
+  }
+ ],
+ "securitySchemes": {
+  "Authorization": {
+   "type": "apiKey",
+   "name": "Authorization",
+   "in": "header",
+   "description": "API Key authentication. Pass your API key as a Bearer token in the Authorization header."
+  }
+ },
+ "jsonRequestBodyExample": {
+  "nodes": [
+   "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+  ],
+  "lastContactThreshold": 0
+ },
+ "info": {
+  "version": "1.0",
+  "title": "Anedya Platform APIs",
+  "description": "Anedya APIs provide a standardized way to interact and manage your IoT devices. You can also access the data and perform aggregations on the\ndata submitted by the devices.\n\n## Authentication\nThe APIs use API Keys to authenticate the access. You can create an API Key easily through Anedya Dashboard. Please note that the API Keys are\nproject specific and can be used to access data from a single project.\n\nThe API key needs to be passed in the Authorization header as follows:\n```\nAuthorization: Bearer <API_KEY>\n```"
+ },
+ "postman": {
+  "name": "Get device health",
+  "description": {
+   "content": "Get health status of one or more devices.\n\n## MQTT Topic\n```\n$anedya/device/{deviceid}/heartbeat/json\n```",
+   "type": "text/plain"
+  },
+  "url": {
+   "path": [
+    "health",
+    "status"
+   ],
+   "host": [
+    "{{baseUrl}}"
+   ],
+   "query": [],
+   "variable": []
+  },
+  "header": [
+   {
+    "key": "Content-Type",
+    "value": "application/json"
+   },
+   {
+    "key": "Accept",
+    "value": "application/json"
+   }
+  ],
+  "method": "POST",
+  "body": {
+   "mode": "raw",
+   "raw": "",
+   "options": {
+    "raw": {
+     "language": "json"
+    }
+   }
+  },
+  "auth": {
+   "type": "apikey",
+   "apikey": [
+    {
+     "type": "any",
+     "value": "Authorization",
+     "key": "key"
+    },
+    {
+     "type": "any",
+     "value": "{{apiKey}}",
+     "key": "value"
+    },
+    {
+     "type": "any",
+     "value": "header",
+     "key": "in"
+    }
+   ]
+  }
+ }
+}

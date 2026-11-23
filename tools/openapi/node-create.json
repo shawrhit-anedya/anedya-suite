@@ -1,0 +1,240 @@
+{
+ "tags": [
+  "Node management"
+ ],
+ "description": "Create a new node. This API allows you to create a new node. In return the API will provide you UUID of the new node created in Anedya platform.\n\n:::note\nCreation of new node is limited by the Quota assigned to your account. To maintain quality and to stop abuse, by default Anedya assigns quota of 100 nodes.\nPlease contact support to raise the quota\n:::",
+ "operationId": "node-create",
+ "requestBody": {
+  "content": {
+   "application/json": {
+    "schema": {
+     "type": "object",
+     "properties": {
+      "node_name": {
+       "type": "string",
+       "description": "You can give node a name which will help you identify the node in the Anedya management dashboard"
+      },
+      "node_desc": {
+       "type": "string",
+       "description": "Optional description of the node"
+      },
+      "tags": {
+       "type": "array",
+       "description": "Tags provide a way to attach properties to nodes. You can specify upto 50 tags on each node.\nYou can use tags in other APIs to target specific group of nodes.\nFor example, you can assign tag `model:mk1` to all nodes which has a physical device of model MK1. Once tagged, you can target all MK1 model devices for an OTA Update through filtering by tags.",
+       "maxItems": 50,
+       "items": {
+        "type": "object",
+        "properties": {
+         "key": {
+          "type": "string",
+          "description": "Key to define a tag. A node can not have two tags with same key",
+          "minLength": 1,
+          "maxLength": 50
+         },
+         "value": {
+          "type": "string",
+          "description": "Value for the tag. You can put upto 255 characters in value",
+          "minLength": 1,
+          "maxLength": 255
+         }
+        },
+        "required": [
+         "key",
+         "value"
+        ]
+       }
+      },
+      "preAuthorize": {
+       "type": "boolean",
+       "description": "Keep this flag `true` to preauthorize the node."
+      },
+      "preauth_id": {
+       "type": "string",
+       "description": "Prequthorize a physical device to allow device connection. Please refer to provisioning flow for more details.",
+       "format": "uuid"
+      }
+     }
+    }
+   }
+  }
+ },
+ "responses": {
+  "200": {
+   "description": "OK",
+   "content": {
+    "application/json": {
+     "schema": {
+      "allOf": [
+       {
+        "type": "object",
+        "title": "BaseResponse",
+        "description": "Standard response structure returned by all API endpoints",
+        "properties": {
+         "success": {
+          "type": "boolean",
+          "description": "Indicates whether the request was successful"
+         },
+         "error": {
+          "type": "string",
+          "description": "Error message if the request failed, empty if successful"
+         },
+         "errcode": {
+          "type": "integer",
+          "description": "Legacy error code (deprecated, use reasonCode instead)",
+          "deprecated": true
+         },
+         "reasonCode": {
+          "type": "string",
+          "description": "Machine-readable error code for programmatic error handling"
+         }
+        },
+        "required": [
+         "success"
+        ]
+       },
+       {
+        "type": "object",
+        "properties": {
+         "nodeId": {
+          "type": "string",
+          "description": "128-bit NodeID of new node created.",
+          "format": "uuid"
+         }
+        }
+       }
+      ]
+     }
+    }
+   }
+  }
+ },
+ "security": [
+  {
+   "Authorization": []
+  }
+ ],
+ "method": "post",
+ "path": "/node/create",
+ "servers": [
+  {
+   "url": "https://api.{Region}.anedya.io/{API Version}",
+   "description": "Anedya v1 APIs",
+   "variables": {
+    "API Version": {
+     "description": "API Version",
+     "default": "v1",
+     "enum": [
+      "v1"
+     ]
+    },
+    "Region": {
+     "description": "Anedya region",
+     "default": "ap-in-1",
+     "enum": [
+      "ap-in-1"
+     ]
+    }
+   }
+  },
+  {
+   "url": "https://{Custom Domain}/{API Version}",
+   "description": "Custom domain configured in your Anedya Project",
+   "variables": {
+    "Custom Domain": {
+     "description": "Your custom domain (e.g., api.yourcompany.com)",
+     "default": "api.example.com"
+    },
+    "API Version": {
+     "description": "API Version",
+     "default": "v1",
+     "enum": [
+      "v1"
+     ]
+    }
+   }
+  }
+ ],
+ "securitySchemes": {
+  "Authorization": {
+   "type": "apiKey",
+   "name": "Authorization",
+   "in": "header",
+   "description": "API Key authentication. Pass your API key as a Bearer token in the Authorization header."
+  }
+ },
+ "jsonRequestBodyExample": {
+  "node_name": "string",
+  "node_desc": "string",
+  "tags": [
+   {
+    "key": "string",
+    "value": "string"
+   }
+  ],
+  "preAuthorize": true,
+  "preauth_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+ },
+ "info": {
+  "version": "1.0",
+  "title": "Anedya Platform APIs",
+  "description": "Anedya APIs provide a standardized way to interact and manage your IoT devices. You can also access the data and perform aggregations on the\ndata submitted by the devices.\n\n## Authentication\nThe APIs use API Keys to authenticate the access. You can create an API Key easily through Anedya Dashboard. Please note that the API Keys are\nproject specific and can be used to access data from a single project.\n\nThe API key needs to be passed in the Authorization header as follows:\n```\nAuthorization: Bearer <API_KEY>\n```"
+ },
+ "postman": {
+  "name": "Create new Node",
+  "description": {
+   "content": "Create a new node. This API allows you to create a new node. In return the API will provide you UUID of the new node created in Anedya platform.\n\n:::note\nCreation of new node is limited by the Quota assigned to your account. To maintain quality and to stop abuse, by default Anedya assigns quota of 100 nodes.\nPlease contact support to raise the quota\n:::",
+   "type": "text/plain"
+  },
+  "url": {
+   "path": [
+    "node",
+    "create"
+   ],
+   "host": [
+    "{{baseUrl}}"
+   ],
+   "query": [],
+   "variable": []
+  },
+  "header": [
+   {
+    "key": "Content-Type",
+    "value": "application/json"
+   },
+   {
+    "key": "Accept",
+    "value": "application/json"
+   }
+  ],
+  "method": "POST",
+  "body": {
+   "mode": "raw",
+   "raw": "",
+   "options": {
+    "raw": {
+     "language": "json"
+    }
+   }
+  },
+  "auth": {
+   "type": "apikey",
+   "apikey": [
+    {
+     "type": "any",
+     "value": "Authorization",
+     "key": "key"
+    },
+    {
+     "type": "any",
+     "value": "{{apiKey}}",
+     "key": "value"
+    },
+    {
+     "type": "any",
+     "value": "header",
+     "key": "in"
+    }
+   ]
+  }
+ }
+}

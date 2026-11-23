@@ -1,0 +1,5 @@
+src-tauri/target/
+src-tauri/gen/
+.impeccable/hook.cache.json
+*.json.tmp
+.DS_Store

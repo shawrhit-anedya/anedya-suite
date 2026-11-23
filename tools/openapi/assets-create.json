@@ -1,0 +1,230 @@
+{
+ "tags": [
+  "Asset Management"
+ ],
+ "description": "Creates an asset in the system. Returns ID of the asset and a URL which can be used to upload the asset.\nThe asset upload URLs are s3 compaitible and you can upload the assset in single request or through multipart upload over\nmultiple parallel connections. The multipart upload will be valid for 24Hrs only. And if the upload is not completed within 24 Hrs, the partial uploaded parts\nwill be deleted.\n:::note\nYou need to call completeUpload API afte uploading the asset.\n:::\n\n:::note\nYou can upload only one file in asset. If you want to bundle multiple files in single asset, you need to combine them in an archive like zip or tar.\n:::\n\nIn response you will receive a URL on which `PUT` request needs to be made. A `curl` example is given below\n\n```shell\ncurl -X PUT {Upload URL} \\\\\n  --header 'Content-Disposition: attachment;filename={filename}' \\\\\n  --header 'Content-Type: application/octet-stream'  -d @path/to/file\n```\n",
+ "operationId": "assets-create",
+ "requestBody": {
+  "content": {
+   "application/json": {
+    "schema": {
+     "type": "object",
+     "properties": {
+      "assetIdentifier": {
+       "type": "string",
+       "description": "A unique identifier through which your device can identify the deployed file. You can define different assets depending on configuration in your hardware. For example, in a advanced edge computing gateway, there can be multiple services. You can create an asset for each updatedable servce."
+      },
+      "assetSignature": {
+       "type": "string",
+       "description": "You can implement a Signing algorithm without actually creating a signed binary asset.\nThis option allows you to specify signature outside binary for convenience. You device will recieve this signature along with other information and can use to verify authenticity of the harwdare."
+      },
+      "assetVersion": {
+       "type": "string",
+       "description": "Asset version defines a version string. It is upto users to decide which versioning scheme is suitable for their application.\n"
+      },
+      "assetDesc": {
+       "type": "string",
+       "description": "Optional description of asset"
+      },
+      "assetSigned": {
+       "type": "boolean",
+       "description": "Set to true if you are specifying the uploaded asset to be either a signed binary or specified by `assetSignature` field."
+      },
+      "assetMeta": {
+       "type": "object",
+       "description": "You can specify upto 50 key value pairs in each asset. This data is also provided to the devices as a part of deployment.\nYou can implement additional logic in devices to take actions according to data found in asset metadata",
+       "additionalProperties": {
+        "type": "string"
+       },
+       "maxProperties": 50
+      },
+      "uploadConfig": {
+       "type": "object",
+       "description": "It is adivisable to upload assets larger than 100MB through multipart upload, to get benefit of multiple parallel connections and reduced chance of failure.\nYou need to divide your whole binary into predefined number of chunks. We recommend maximum chunk size of 100MB. Anedya support maximum 10000 chunks.\n\nPlease note that each asset part should be minimum 5MB in size or else merge operation will fail",
+       "properties": {
+        "multipart": {
+         "type": "boolean",
+         "description": "Set to true if you want to upload asset in multiple parts",
+         "default": false
+        },
+        "numberOfParts": {
+         "type": "integer",
+         "description": "Number of parts in which you want to upload asset",
+         "maximum": 100,
+         "default": 1
+        }
+       },
+       "required": [
+        "multipart"
+       ]
+      },
+      "checksum": {
+       "type": "string",
+       "description": "Specify checksum of the asset. Anedya does not compute checksum. This information is simply passed on to the device. You can implement integrity checks in your device with algorithm of your choice"
+      },
+      "assetFileName": {
+       "type": "string",
+       "description": "You can specify the filename which will be provided to downloaded file.\nIt'll be set as `Content-disposition` header filename parameter when downloaded in browser or in device side\nYou need to specify same file name in the header as well while uploading the asset in whole or part"
+      }
+     },
+     "required": [
+      "assetIdentifier",
+      "assetVersion",
+      "assetSigned",
+      "uploadConfig",
+      "assetFileName"
+     ]
+    }
+   }
+  }
+ },
+ "responses": {
+  "200": {
+   "description": "OK",
+   "content": {
+    "application/json": {
+     "schema": {
+      "allOf": [
+       {
+        "type": "object",
+        "title": "BaseResponse",
+        "description": "Standard response structure returned by all API endpoints",
+        "properties": {
+         "success": {
+          "type": "boolean",
+          "description": "Indicates whether the request was successful"
+         },
+         "error": {
+          "type": "string",
+          "description": "Error message if the request failed, empty if successful"
+         },
+         "errcode": {
+          "type": "integer",
+          "description": "Legacy error code (deprecated, use reasonCode instead)",
+          "deprecated": true
+         },
+         "reasonCode": {
+          "type": "string",
+          "description": "Machine-readable error code for programmatic error handling"
+         }
+        },
+        "required": [
+         "success"
+        ]
+       },
+       {
+        "type": "object",
+        "properties": {
+         "assetId": {
+          "type": "string",
+          "description": "Unique ID of the created asset"
+         },
+         "uploadInfo": {
+          "type": "object",
+          "properties": {
+           "uploadURL": {
+            "type": "array",
+            "description": "Cotains a presigned S3 URL which can be utilized to upload the asset file\r\nIn case of multipart upload, the platform initates a s3 multipart upload,\r\nretunrs set of multipart upload URLs which can be used to upload multiple parts.\r\n",
+            "items": {
+             "type": "object",
+             "properties": {
+              "part": {
+               "type": "integer",
+               "description": "Part number"
+              },
+              "url": {
+               "type": "string",
+               "description": "URL to which you can make a `PUT` request to upload the asset"
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      ]
+     }
+    }
+   }
+  }
+ },
+ "servers": [
+  {
+   "url": "http://api.anedya.io",
+   "description": "Anedya Platform APIs"
+  }
+ ],
+ "method": "post",
+ "path": "/assets/create",
+ "security": [
+  {
+   "Authorization": []
+  }
+ ],
+ "securitySchemes": {
+  "Authorization": {
+   "type": "apiKey",
+   "name": "Authorization",
+   "in": "header",
+   "description": "API Key authentication. Pass your API key as a Bearer token in the Authorization header."
+  }
+ },
+ "jsonRequestBodyExample": {
+  "assetIdentifier": "string",
+  "assetSignature": "string",
+  "assetVersion": "string",
+  "assetDesc": "string",
+  "assetSigned": true,
+  "assetMeta": {},
+  "uploadConfig": {
+   "multipart": false,
+   "numberOfParts": 1
+  },
+  "checksum": "string",
+  "assetFileName": "string"
+ },
+ "info": {
+  "version": "1.0",
+  "title": "Anedya Platform APIs",
+  "description": "Anedya APIs provide a standardized way to interact and manage your IoT devices. You can also access the data and perform aggregations on the\ndata submitted by the devices.\n\n## Authentication\nThe APIs use API Keys to authenticate the access. You can create an API Key easily through Anedya Dashboard. Please note that the API Keys are\nproject specific and can be used to access data from a single project.\n\nThe API key needs to be passed in the Authorization header as follows:\n```\nAuthorization: Bearer <API_KEY>\n```"
+ },
+ "postman": {
+  "name": "Create a new deployable Asset",
+  "description": {
+   "content": "Creates an asset in the system. Returns ID of the asset and a URL which can be used to upload the asset.\nThe asset upload URLs are s3 compaitible and you can upload the assset in single request or through multipart upload over\nmultiple parallel connections. The multipart upload will be valid for 24Hrs only. And if the upload is not completed within 24 Hrs, the partial uploaded parts\nwill be deleted.\n:::note\nYou need to call completeUpload API afte uploading the asset.\n:::\n\n:::note\nYou can upload only one file in asset. If you want to bundle multiple files in single asset, you need to combine them in an archive like zip or tar.\n:::\n\nIn response you will receive a URL on which `PUT` request needs to be made. A `curl` example is given below\n\n```shell\ncurl -X PUT {Upload URL} \\\\\n  --header 'Content-Disposition: attachment;filename={filename}' \\\\\n  --header 'Content-Type: application/octet-stream'  -d @path/to/file\n```\n",
+   "type": "text/plain"
+  },
+  "url": {
+   "path": [
+    "assets",
+    "create"
+   ],
+   "host": [
+    "{{baseUrl}}"
+   ],
+   "query": [],
+   "variable": []
+  },
+  "header": [
+   {
+    "key": "Content-Type",
+    "value": "application/json"
+   },
+   {
+    "key": "Accept",
+    "value": "application/json"
+   }
+  ],
+  "method": "POST",
+  "body": {
+   "mode": "raw",
+   "raw": "",
+   "options": {
+    "raw": {
+     "language": "json"
+    }
+   }
+  }
+ }
+}

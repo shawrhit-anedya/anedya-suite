@@ -1,0 +1,295 @@
+{
+ "tags": [
+  "ValueStore"
+ ],
+ "description": ":::note\nThis API supports Access Tokens\n:::\nScans available items in the valuestore. Can return max 100 items per call.",
+ "operationId": "valuestore-scan",
+ "requestBody": {
+  "content": {
+   "application/json": {
+    "schema": {
+     "type": "object",
+     "properties": {
+      "filter": {
+       "type": "object",
+       "properties": {
+        "namespace": {
+         "type": "object",
+         "properties": {
+          "scope": {
+           "type": "string",
+           "enum": [
+            "global",
+            "node"
+           ]
+          },
+          "id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "scope"
+         ]
+        }
+       },
+       "required": [
+        "namespace"
+       ]
+      },
+      "orderby": {
+       "type": "string",
+       "enum": [
+        "namespace",
+        "key",
+        "created"
+       ]
+      },
+      "order": {
+       "type": "string",
+       "enum": [
+        "asc",
+        "desc"
+       ]
+      },
+      "limit": {
+       "type": "integer"
+      },
+      "offset": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "filter",
+      "orderby"
+     ]
+    }
+   }
+  }
+ },
+ "responses": {
+  "200": {
+   "description": "OK",
+   "content": {
+    "application/json": {
+     "schema": {
+      "allOf": [
+       {
+        "type": "object",
+        "title": "BaseResponse",
+        "description": "Standard response structure returned by all API endpoints",
+        "properties": {
+         "success": {
+          "type": "boolean",
+          "description": "Indicates whether the request was successful"
+         },
+         "error": {
+          "type": "string",
+          "description": "Error message if the request failed, empty if successful"
+         },
+         "errcode": {
+          "type": "integer",
+          "description": "Legacy error code (deprecated, use reasonCode instead)",
+          "deprecated": true
+         },
+         "reasonCode": {
+          "type": "string",
+          "description": "Machine-readable error code for programmatic error handling"
+         }
+        },
+        "required": [
+         "success"
+        ]
+       },
+       {
+        "type": "object",
+        "properties": {
+         "count": {
+          "type": "integer",
+          "description": "Number of items returned in current response"
+         },
+         "data": {
+          "type": "array",
+          "description": "Array of valuestore items",
+          "items": {
+           "type": "object",
+           "properties": {
+            "namespace": {
+             "type": "object",
+             "description": "Namespace where the value is stored",
+             "properties": {
+              "scope": {
+               "type": "string",
+               "enum": [
+                "global",
+                "node"
+               ]
+              },
+              "id": {
+               "type": "string",
+               "description": "Project ID for global scope or node ID for node scope"
+              }
+             }
+            },
+            "key": {
+             "type": "string",
+             "description": "Key name"
+            },
+            "type": {
+             "type": "string",
+             "description": "Type of the stored value",
+             "enum": [
+              "string",
+              "binary",
+              "float",
+              "boolean"
+             ]
+            },
+            "size": {
+             "type": "integer",
+             "description": "Size of the stored value in bytes"
+            }
+           }
+          }
+         },
+         "next": {
+          "type": "integer",
+          "description": "Offset for next page of results"
+         }
+        }
+       }
+      ]
+     }
+    }
+   }
+  }
+ },
+ "security": [
+  {
+   "Authorization": []
+  }
+ ],
+ "method": "post",
+ "path": "/valuestore/scan",
+ "servers": [
+  {
+   "url": "https://api.{Region}.anedya.io/{API Version}",
+   "description": "Anedya v1 APIs",
+   "variables": {
+    "API Version": {
+     "description": "API Version",
+     "default": "v1",
+     "enum": [
+      "v1"
+     ]
+    },
+    "Region": {
+     "description": "Anedya region",
+     "default": "ap-in-1",
+     "enum": [
+      "ap-in-1"
+     ]
+    }
+   }
+  },
+  {
+   "url": "https://{Custom Domain}/{API Version}",
+   "description": "Custom domain configured in your Anedya Project",
+   "variables": {
+    "Custom Domain": {
+     "description": "Your custom domain (e.g., api.yourcompany.com)",
+     "default": "api.example.com"
+    },
+    "API Version": {
+     "description": "API Version",
+     "default": "v1",
+     "enum": [
+      "v1"
+     ]
+    }
+   }
+  }
+ ],
+ "securitySchemes": {
+  "Authorization": {
+   "type": "apiKey",
+   "name": "Authorization",
+   "in": "header",
+   "description": "API Key authentication. Pass your API key as a Bearer token in the Authorization header."
+  }
+ },
+ "jsonRequestBodyExample": {
+  "filter": {
+   "namespace": {
+    "scope": "global",
+    "id": "string"
+   }
+  },
+  "orderby": "namespace",
+  "order": "asc",
+  "limit": 0,
+  "offset": 0
+ },
+ "info": {
+  "version": "1.0",
+  "title": "Anedya Platform APIs",
+  "description": "Anedya APIs provide a standardized way to interact and manage your IoT devices. You can also access the data and perform aggregations on the\ndata submitted by the devices.\n\n## Authentication\nThe APIs use API Keys to authenticate the access. You can create an API Key easily through Anedya Dashboard. Please note that the API Keys are\nproject specific and can be used to access data from a single project.\n\nThe API key needs to be passed in the Authorization header as follows:\n```\nAuthorization: Bearer <API_KEY>\n```"
+ },
+ "postman": {
+  "name": "Scan All available items",
+  "description": {
+   "content": ":::note\nThis API supports Access Tokens\n:::\nScans available items in the valuestore. Can return max 100 items per call.",
+   "type": "text/plain"
+  },
+  "url": {
+   "path": [
+    "valuestore",
+    "scan"
+   ],
+   "host": [
+    "{{baseUrl}}"
+   ],
+   "query": [],
+   "variable": []
+  },
+  "header": [
+   {
+    "key": "Content-Type",
+    "value": "application/json"
+   },
+   {
+    "key": "Accept",
+    "value": "application/json"
+   }
+  ],
+  "method": "POST",
+  "body": {
+   "mode": "raw",
+   "raw": "",
+   "options": {
+    "raw": {
+     "language": "json"
+    }
+   }
+  },
+  "auth": {
+   "type": "apikey",
+   "apikey": [
+    {
+     "type": "any",
+     "value": "Authorization",
+     "key": "key"
+    },
+    {
+     "type": "any",
+     "value": "{{apiKey}}",
+     "key": "value"
+    },
+    {
+     "type": "any",
+     "value": "header",
+     "key": "in"
+    }
+   ]
+  }
+ }
+}

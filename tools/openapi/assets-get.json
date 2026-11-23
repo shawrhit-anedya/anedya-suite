@@ -1,0 +1,169 @@
+{
+ "tags": [
+  "Asset Management"
+ ],
+ "description": "Download an asset from the asset storage. Download supports partial requests and can be downloaded using parallel connections for maximum throughput.\r\nThe provided download URL has an expiry for security reason. The URL can be utilized for maximum of one hour.\r\n\r\n",
+ "operationId": "assets-get",
+ "requestBody": {
+  "content": {
+   "application/json": {
+    "schema": {
+     "type": "object",
+     "properties": {
+      "assetId": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "assetId"
+     ]
+    }
+   }
+  }
+ },
+ "responses": {
+  "200": {
+   "description": "OK",
+   "content": {
+    "application/json": {
+     "schema": {
+      "allOf": [
+       {
+        "type": "object",
+        "title": "BaseResponse",
+        "description": "Standard response structure returned by all API endpoints",
+        "properties": {
+         "success": {
+          "type": "boolean",
+          "description": "Indicates whether the request was successful"
+         },
+         "error": {
+          "type": "string",
+          "description": "Error message if the request failed, empty if successful"
+         },
+         "errcode": {
+          "type": "integer",
+          "description": "Legacy error code (deprecated, use reasonCode instead)",
+          "deprecated": true
+         },
+         "reasonCode": {
+          "type": "string",
+          "description": "Machine-readable error code for programmatic error handling"
+         }
+        },
+        "required": [
+         "success"
+        ]
+       },
+       {
+        "type": "object",
+        "properties": {
+         "assetURL": {
+          "type": "string",
+          "description": "Pre-signed URL to download the asset (valid for 1 hour)"
+         },
+         "assetIdentifier": {
+          "type": "string",
+          "description": "User-defined identifier for the asset type"
+         },
+         "assetSignature": {
+          "type": "string",
+          "description": "Digital signature of the asset (if provided during creation)"
+         },
+         "assetVersion": {
+          "type": "string",
+          "description": "Version string of the asset"
+         },
+         "assetSigned": {
+          "type": "string",
+          "description": "Whether the asset is signed"
+         },
+         "assetDesc": {
+          "type": "string",
+          "description": "Description of the asset"
+         },
+         "assetMeta": {
+          "type": "object",
+          "description": "Custom metadata key-value pairs",
+          "maxProperties": 50
+         },
+         "checksum": {
+          "type": "string",
+          "description": "Checksum of the asset for integrity verification"
+         }
+        }
+       }
+      ]
+     }
+    }
+   }
+  }
+ },
+ "servers": [
+  {
+   "url": "http://api.anedya.io",
+   "description": "Anedya Platform APIs"
+  }
+ ],
+ "method": "post",
+ "path": "/assets/get",
+ "security": [
+  {
+   "Authorization": []
+  }
+ ],
+ "securitySchemes": {
+  "Authorization": {
+   "type": "apiKey",
+   "name": "Authorization",
+   "in": "header",
+   "description": "API Key authentication. Pass your API key as a Bearer token in the Authorization header."
+  }
+ },
+ "jsonRequestBodyExample": {
+  "assetId": "string"
+ },
+ "info": {
+  "version": "1.0",
+  "title": "Anedya Platform APIs",
+  "description": "Anedya APIs provide a standardized way to interact and manage your IoT devices. You can also access the data and perform aggregations on the\ndata submitted by the devices.\n\n## Authentication\nThe APIs use API Keys to authenticate the access. You can create an API Key easily through Anedya Dashboard. Please note that the API Keys are\nproject specific and can be used to access data from a single project.\n\nThe API key needs to be passed in the Authorization header as follows:\n```\nAuthorization: Bearer <API_KEY>\n```"
+ },
+ "postman": {
+  "name": "Download an Asset",
+  "description": {
+   "content": "Download an asset from the asset storage. Download supports partial requests and can be downloaded using parallel connections for maximum throughput.\r\nThe provided download URL has an expiry for security reason. The URL can be utilized for maximum of one hour.\r\n\r\n",
+   "type": "text/plain"
+  },
+  "url": {
+   "path": [
+    "assets",
+    "get"
+   ],
+   "host": [
+    "{{baseUrl}}"
+   ],
+   "query": [],
+   "variable": []
+  },
+  "header": [
+   {
+    "key": "Content-Type",
+    "value": "application/json"
+   },
+   {
+    "key": "Accept",
+    "value": "application/json"
+   }
+  ],
+  "method": "POST",
+  "body": {
+   "mode": "raw",
+   "raw": "",
+   "options": {
+    "raw": {
+     "language": "json"
+    }
+   }
+  }
+ }
+}

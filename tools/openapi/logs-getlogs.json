@@ -1,0 +1,231 @@
+{
+ "tags": [
+  "Device Logs"
+ ],
+ "description": "Get device logs. Anedya platform will retain the device logs for a period of two months. You can fetch max 1000 lines of logs in a single call",
+ "operationId": "logs-getlogs",
+ "requestBody": {
+  "content": {
+   "application/json": {
+    "schema": {
+     "type": "object",
+     "properties": {
+      "nodeid": {
+       "type": "string"
+      },
+      "from": {
+       "type": "integer"
+      },
+      "to": {
+       "type": "integer"
+      },
+      "order": {
+       "type": "string",
+       "enum": [
+        "asc",
+        "desc"
+       ]
+      },
+      "limit": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 1000
+      }
+     },
+     "required": [
+      "nodeid",
+      "from"
+     ]
+    }
+   }
+  }
+ },
+ "responses": {
+  "200": {
+   "description": "OK",
+   "content": {
+    "application/json": {
+     "schema": {
+      "allOf": [
+       {
+        "type": "object",
+        "title": "BaseResponse",
+        "description": "Standard response structure returned by all API endpoints",
+        "properties": {
+         "success": {
+          "type": "boolean",
+          "description": "Indicates whether the request was successful"
+         },
+         "error": {
+          "type": "string",
+          "description": "Error message if the request failed, empty if successful"
+         },
+         "errcode": {
+          "type": "integer",
+          "description": "Legacy error code (deprecated, use reasonCode instead)",
+          "deprecated": true
+         },
+         "reasonCode": {
+          "type": "string",
+          "description": "Machine-readable error code for programmatic error handling"
+         }
+        },
+        "required": [
+         "success"
+        ]
+       },
+       {
+        "type": "object",
+        "properties": {
+         "count": {
+          "type": "integer"
+         },
+         "data": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "timestamp": {
+             "type": "integer",
+             "description": "Unix timestamp when the log was generated"
+            },
+            "log": {
+             "type": "string",
+             "description": "Log message content"
+            }
+           }
+          }
+         }
+        }
+       }
+      ]
+     }
+    }
+   }
+  }
+ },
+ "security": [
+  {
+   "Authorization": []
+  }
+ ],
+ "method": "post",
+ "path": "/logs/getLogs",
+ "servers": [
+  {
+   "url": "https://api.{Region}.anedya.io/{API Version}",
+   "description": "Anedya v1 APIs",
+   "variables": {
+    "API Version": {
+     "description": "API Version",
+     "default": "v1",
+     "enum": [
+      "v1"
+     ]
+    },
+    "Region": {
+     "description": "Anedya region",
+     "default": "ap-in-1",
+     "enum": [
+      "ap-in-1"
+     ]
+    }
+   }
+  },
+  {
+   "url": "https://{Custom Domain}/{API Version}",
+   "description": "Custom domain configured in your Anedya Project",
+   "variables": {
+    "Custom Domain": {
+     "description": "Your custom domain (e.g., api.yourcompany.com)",
+     "default": "api.example.com"
+    },
+    "API Version": {
+     "description": "API Version",
+     "default": "v1",
+     "enum": [
+      "v1"
+     ]
+    }
+   }
+  }
+ ],
+ "securitySchemes": {
+  "Authorization": {
+   "type": "apiKey",
+   "name": "Authorization",
+   "in": "header",
+   "description": "API Key authentication. Pass your API key as a Bearer token in the Authorization header."
+  }
+ },
+ "jsonRequestBodyExample": {
+  "nodeid": "string",
+  "from": 0,
+  "to": 0,
+  "order": "asc",
+  "limit": 0
+ },
+ "info": {
+  "version": "1.0",
+  "title": "Anedya Platform APIs",
+  "description": "Anedya APIs provide a standardized way to interact and manage your IoT devices. You can also access the data and perform aggregations on the\ndata submitted by the devices.\n\n## Authentication\nThe APIs use API Keys to authenticate the access. You can create an API Key easily through Anedya Dashboard. Please note that the API Keys are\nproject specific and can be used to access data from a single project.\n\nThe API key needs to be passed in the Authorization header as follows:\n```\nAuthorization: Bearer <API_KEY>\n```"
+ },
+ "postman": {
+  "name": "Get logs for a node",
+  "description": {
+   "content": "Get device logs. Anedya platform will retain the device logs for a period of two months. You can fetch max 1000 lines of logs in a single call",
+   "type": "text/plain"
+  },
+  "url": {
+   "path": [
+    "logs",
+    "getLogs"
+   ],
+   "host": [
+    "{{baseUrl}}"
+   ],
+   "query": [],
+   "variable": []
+  },
+  "header": [
+   {
+    "key": "Content-Type",
+    "value": "application/json"
+   },
+   {
+    "key": "Accept",
+    "value": "application/json"
+   }
+  ],
+  "method": "POST",
+  "body": {
+   "mode": "raw",
+   "raw": "",
+   "options": {
+    "raw": {
+     "language": "json"
+    }
+   }
+  },
+  "auth": {
+   "type": "apikey",
+   "apikey": [
+    {
+     "type": "any",
+     "value": "Authorization",
+     "key": "key"
+    },
+    {
+     "type": "any",
+     "value": "{{apiKey}}",
+     "key": "value"
+    },
+    {
+     "type": "any",
+     "value": "header",
+     "key": "in"
+    }
+   ]
+  }
+ }
+}

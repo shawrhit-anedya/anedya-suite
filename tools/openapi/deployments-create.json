@@ -1,0 +1,249 @@
+{
+ "tags": [
+  "OTA Deployments"
+ ],
+ "description": "Creates a new OTA deployment. Any asset in deployable state can be used for deployment.\n",
+ "operationId": "deployments-create",
+ "requestBody": {
+  "content": {
+   "application/json": {
+    "schema": {
+     "type": "object",
+     "properties": {
+      "deploymentName": {
+       "type": "string"
+      },
+      "deploymentComment": {
+       "type": "string"
+      },
+      "deploymentStart": {
+       "type": "integer",
+       "description": "Specify unix timestamp(UTC) at which deployment will start. You schedule a deployment to become active at any prespecified time."
+      },
+      "deploymentExpiry": {
+       "type": "integer",
+       "description": "Specify when deployment should stop.\nThis paramete stops deployment regardless the active phase.\nBy default it takes 1 Year from the deployment start date.\nYou can specify deployments with a maximum period of 5 Years.\n"
+      },
+      "assetId": {
+       "type": "string",
+       "description": "Asset which will be deployed"
+      },
+      "deployementFilter": {
+       "type": "object",
+       "description": "Specifies the filter which will be used to target the device tags.\nIf specified as empty, the deployment will be applicable to all devices in the project",
+       "additionalProperties": {
+        "type": "string"
+       },
+       "maxProperties": 50
+      },
+      "deploymentConfig": {
+       "type": "array",
+       "minItems": 1,
+       "maxItems": 10,
+       "items": {
+        "type": "object",
+        "title": "DeploymentStage",
+        "properties": {
+         "stageNumber": {
+          "type": "integer",
+          "description": "Number of the stage when multiple stage are secified. You can specify maximum 10 stages.",
+          "minimum": 1,
+          "maximum": 10
+         },
+         "stageName": {
+          "type": "string"
+         },
+         "stageTarget": {
+          "type": "integer",
+          "description": "Number of device to target in this phase. If total devices are less than this number, the deployment will remain in this phase, and will not move to next phase."
+         },
+         "autoAbort": {
+          "type": "boolean",
+          "description": "Whether deployment should be aborted automatically at this stage based on number of failures specified in `abortCriteria`"
+         },
+         "abortCriteria": {
+          "type": "integer"
+         },
+         "delay": {
+          "type": "integer",
+          "description": "Delay before starting next phase",
+          "minimum": 0
+         }
+        },
+        "required": [
+         "stageNumber",
+         "stageTarget",
+         "autoAbort",
+         "abortCriteria",
+         "delay"
+        ]
+       }
+      }
+     },
+     "required": [
+      "deploymentStart",
+      "assetId",
+      "deployementFilter",
+      "deploymentConfig"
+     ]
+    },
+    "examples": {
+     "Example 1": {
+      "value": {
+       "deploymentName": "string",
+       "deploymentComment": "string",
+       "deploymentStart": 0,
+       "deploymentExpiry": 0,
+       "assetId": "string",
+       "deployementFilter": {
+        "property1": "string",
+        "property2": "string"
+       },
+       "deploymentConfig": [
+        {
+         "stageNumber": 1,
+         "stageName": "string",
+         "stageTarget": 0,
+         "autoAbort": true,
+         "abortCriteria": 0,
+         "delay": 0
+        }
+       ]
+      }
+     }
+    }
+   }
+  }
+ },
+ "responses": {
+  "200": {
+   "description": "OK",
+   "content": {
+    "application/json": {
+     "schema": {
+      "allOf": [
+       {
+        "type": "object",
+        "title": "BaseResponse",
+        "description": "Standard response structure returned by all API endpoints",
+        "properties": {
+         "success": {
+          "type": "boolean",
+          "description": "Indicates whether the request was successful"
+         },
+         "error": {
+          "type": "string",
+          "description": "Error message if the request failed, empty if successful"
+         },
+         "errcode": {
+          "type": "integer",
+          "description": "Legacy error code (deprecated, use reasonCode instead)",
+          "deprecated": true
+         },
+         "reasonCode": {
+          "type": "string",
+          "description": "Machine-readable error code for programmatic error handling"
+         }
+        },
+        "required": [
+         "success"
+        ]
+       },
+       {
+        "type": "object",
+        "properties": {
+         "deploymentId": {
+          "type": "string",
+          "description": "Unique identifier for the created deployment"
+         }
+        }
+       }
+      ]
+     }
+    }
+   }
+  }
+ },
+ "servers": [
+  {
+   "url": "http://api.anedya.io",
+   "description": "Anedya Platform APIs"
+  }
+ ],
+ "method": "post",
+ "path": "/deployments/create",
+ "security": [
+  {
+   "Authorization": []
+  }
+ ],
+ "securitySchemes": {
+  "Authorization": {
+   "type": "apiKey",
+   "name": "Authorization",
+   "in": "header",
+   "description": "API Key authentication. Pass your API key as a Bearer token in the Authorization header."
+  }
+ },
+ "jsonRequestBodyExample": {
+  "deploymentName": "string",
+  "deploymentComment": "string",
+  "deploymentStart": 0,
+  "deploymentExpiry": 0,
+  "assetId": "string",
+  "deployementFilter": {},
+  "deploymentConfig": [
+   {
+    "stageNumber": 0,
+    "stageName": "string",
+    "stageTarget": 0,
+    "autoAbort": true,
+    "abortCriteria": 0,
+    "delay": 0
+   }
+  ]
+ },
+ "info": {
+  "version": "1.0",
+  "title": "Anedya Platform APIs",
+  "description": "Anedya APIs provide a standardized way to interact and manage your IoT devices. You can also access the data and perform aggregations on the\ndata submitted by the devices.\n\n## Authentication\nThe APIs use API Keys to authenticate the access. You can create an API Key easily through Anedya Dashboard. Please note that the API Keys are\nproject specific and can be used to access data from a single project.\n\nThe API key needs to be passed in the Authorization header as follows:\n```\nAuthorization: Bearer <API_KEY>\n```"
+ },
+ "postman": {
+  "name": "Create a new OTA Deployment",
+  "description": {
+   "content": "Creates a new OTA deployment. Any asset in deployable state can be used for deployment.\n",
+   "type": "text/plain"
+  },
+  "url": {
+   "path": [
+    "deployments",
+    "create"
+   ],
+   "host": [
+    "{{baseUrl}}"
+   ],
+   "query": [],
+   "variable": []
+  },
+  "header": [
+   {
+    "key": "Content-Type",
+    "value": "application/json"
+   },
+   {
+    "key": "Accept",
+    "value": "application/json"
+   }
+  ],
+  "method": "POST",
+  "body": {
+   "mode": "raw",
+   "raw": "",
+   "options": {
+    "raw": {
+     "language": "json"
+    }
+   }
+  }
+ }
+}

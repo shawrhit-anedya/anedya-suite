@@ -1,0 +1,70 @@
+# Anedya Suite
+
+A local desktop app for embedded engineers working with Anedya. It acts as a device talking to Anedya, and gives you the platform-side views you'd normally open the dashboard for, so you can run ops and prototype quickly.
+
+## What's in it
+
+**Command centre**
+- **Overview:** the app opens on a project dashboard. It shows devices online, offline and never seen, data points and active nodes in the last 24 hours, variables that got data, pending commands, OTA assets, heartbeats per day for 14 days, how long ago each node was last seen, the busiest variables and the nodes that sent data most recently. Click any count to jump to the matching list.
+- **Nodes:** instant search across every node by description, name, physical device ID, tags or UUID. Node details are cached locally, so search doesn't wait on the network. Click the Online, Offline or Never seen tiles to filter, and sort by last seen, status or name. Every offline node shows its last heartbeat. Press Select to tick nodes for bulk delete; the boxes stay hidden otherwise.
+- **Node cockpit:** open a node to see its IDs and keys, latest value of every variable, its own ValueStore, its commands (and send new ones), device logs, child nodes, and edit name/description/tags. **Use as bench device** points the device bench at that node.
+- **Global ValueStore / Node ValueStore:** separate views. Keys are grouped by namespace (or by node name), click a key to read and edit it, and set or delete keys. Anedya's scan needs a namespace ID, so node keys are scanned node by node. Node groups show the node's description. Global keys live under the project ID, which no API returns: paste it once (or the console URL) and it is saved with the profile.
+- **Variables:** each variable shows points in the last 24 hours and 7 days, how many nodes report it and when data last arrived. Most data and Low or no data panels sit on top, and the table sorts by most data, least data or last data.
+- **Commands, OTA & assets.**
+
+**Device bench** (device API with `Auth-mode: key` and the connection key)
+- Bind, submit data, logs, events, heartbeat.
+- OTA client: `ota/next`, then download the asset and check it against `assetSize` and `assetChecksum` (SHA-256 and MD5), then report start/success/failure.
+- Command client: next, list, update status.
+- ValueStore client: set, get, scan, delete.
+- Telemetry loop: sends sine/random/ramp/constant signals on an interval, with heartbeats. It keeps running while you use other pages.
+
+**Reference**
+- **Platform API:** all 45 endpoints from the Anedya Platform API reference, with forms built from the published schemas.
+- **Raw request:** any path, any body.
+- **Profiles & keys:** one profile per board or project (API key, node ID, connection key, physical device ID, binding secret, region).
+
+Every request goes into the call log with its status and timing. You can copy any request as `curl`, as raw JSON, or as an escaped C string literal to paste into firmware.
+
+## Build and run (Linux)
+
+One-time system packages for Tauri:
+
+```
+sudo apt install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
+  libgtk-3-dev librsvg2-dev build-essential libssl-dev pkg-config
+```
+
+Then:
+
+```
+cd src-tauri
+cargo run --release
+```
+
+To install it as a desktop app for your user (no sudo), run `./tools/install-desktop.sh`. It builds the release binary, copies it to `~/.local/bin`, and adds "Anedya Suite" to your app launcher. Run it again after any change to rebuild and reinstall.
+
+## API behaviour that differs from the docs
+
+These were checked against the live API:
+- `data/getData` takes `from`/`to` in **seconds**, not milliseconds, and accepts at least 5000 points.
+- `variables/list` accepts `limit` from 1 to 100 only.
+- `valuestore/scan` rejects a namespace without an `id`, for both node and global scope.
+- `data/latest` accepts at most 50 nodes per call (`data::toomanynodes` above that).
+- `health/stats` takes `from` in seconds; `aggregates/variable/byTime` also caps filters at 50 nodes.
+- `health/status` only returns nodes that have sent a heartbeat. Missing nodes are shown as never seen.
+- `data/getData` accepts up to 50 nodes per call and caps at 5000 points.
+- The global ValueStore namespace ID is the project ID. The device-side scan only returns the node's own keys.
+- `logs/getLogs` takes milliseconds, as documented.
+
+## Where things are stored
+
+Profiles and the node cache are saved under `~/.config/io.anedya.suite/` (`profiles.json`, `node-cache.json`) with mode 600. Keys are only sent to Anedya hosts. Downloaded OTA assets go to `~/Downloads/anedya-suite/`.
+
+## Layout
+
+- `src-tauri/src/main.rs`: HTTP to Anedya, local storage, OTA download and digests.
+- `ui/`: the interface (`index.html`, `app.css`, `app.js`). No build step.
+- `ui/catalog.js`: generated from `tools/openapi/` by `python3 tools/gen_catalog.py`.
+
+Opening `ui/index.html` in a normal browser shows a preview with synthetic data. That's useful for UI work and never touches Anedya.

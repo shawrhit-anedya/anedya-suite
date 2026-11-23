@@ -1,0 +1,371 @@
+{
+ "tags": [
+  "Aggregations"
+ ],
+ "operationId": "post-aggregates-variable-byTime",
+ "description": "Time aggregates allows you to question answers like:\n  - What is the average value of a variable over a time period?\n  - What is maximum value of a variable over blocks of 15 minute?\n  - What is the difference between initial and last value of a variable over a week?\n\nTime aggregation APIs are very powerful APIs which allows you to summarize millions of datapoins into aggregated form on demand.\n:::note\nAggregation APIs incur charge based on how much data scanned to compute the output. Measured in GB-Scanned\n:::\n:::note\nMaximum processing time for each request is 10s\n:::\n\nFields `from` and `to` defines a global range from which data is read. This data is then processed as per provided `config` object.\nFirst option defines the type of aggregation you want to perform.\n\n| Aggregation | Description |\n|-|-|\n| `sum` | Sums all values over given interval |\n| `avg` | Computes average value over given interval |\n| `median` | Computes median value over given interval |\n| `min` | Computes minimum value over given interval |\n| `max` | Computes maximum value over given interval |\n| `diff` | Computes difference between first and last value over given interval. For example: If values are (1,2,3,1,2) the result will be 1|\n| `deltasum` | Computes difference between first and last value over given interval, but accounts for reset in counter between time ranges. For example: If values are (1,2,3,1,2) the result will be 5. i.e the decrease in value is neglected. Useful when your values are ever increasing, like energy or water meters|\n\nAlong with aggregation one more field `forEachNode` is specified which controls whether the aggregation should be performed for each individual node\nspecified or values from all nodes should be combined in single output. **Note: This feature works only when valid `filter` object is specified and type is `include`.**\n\n`interval` object defines the time intervals for aggregation. For example: Specifying aggregation as `max`, interval `type` to be `minute` and `interval`\nto be `5` will give maximum value of variable in intervals of 5 minutes for the time range specified in `to` and `from`.\n\n`filter` object allows you to perform aggregation only for a particular set of nodes or excluding particular set of nodes.",
+ "requestBody": {
+  "content": {
+   "application/json": {
+    "schema": {
+     "type": "object",
+     "properties": {
+      "variable": {
+       "type": "string"
+      },
+      "from": {
+       "type": "integer"
+      },
+      "to": {
+       "type": "integer"
+      },
+      "config": {
+       "type": "object",
+       "properties": {
+        "aggregation": {
+         "type": "object",
+         "properties": {
+          "compute": {
+           "type": "string",
+           "enum": [
+            "sum",
+            "avg",
+            "median",
+            "min",
+            "max",
+            "diff",
+            "deltasum",
+            "stddev"
+           ]
+          },
+          "forEachNode": {
+           "type": "boolean"
+          }
+         },
+         "required": [
+          "compute"
+         ]
+        },
+        "interval": {
+         "type": "object",
+         "properties": {
+          "measure": {
+           "type": "string",
+           "enum": [
+            "year",
+            "month",
+            "week",
+            "day",
+            "hour",
+            "minute"
+           ]
+          },
+          "interval": {
+           "type": "integer"
+          }
+         }
+        },
+        "responseOptions": {
+         "type": "object",
+         "properties": {
+          "timezone": {
+           "type": "string",
+           "enum": [
+            "UTC"
+           ]
+          }
+         }
+        },
+        "filter": {
+         "type": "object",
+         "properties": {
+          "nodes": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          },
+          "type": {
+           "type": "string",
+           "enum": [
+            "include",
+            "exclude"
+           ]
+          }
+         }
+        }
+       },
+       "required": [
+        "interval"
+       ]
+      }
+     },
+     "required": [
+      "variable",
+      "from",
+      "to",
+      "config"
+     ]
+    }
+   }
+  }
+ },
+ "responses": {
+  "200": {
+   "description": "OK",
+   "content": {
+    "application/json": {
+     "schema": {
+      "allOf": [
+       {
+        "type": "object",
+        "title": "BaseResponse",
+        "description": "Standard response structure returned by all API endpoints",
+        "properties": {
+         "success": {
+          "type": "boolean",
+          "description": "Indicates whether the request was successful"
+         },
+         "error": {
+          "type": "string",
+          "description": "Error message if the request failed, empty if successful"
+         },
+         "errcode": {
+          "type": "integer",
+          "description": "Legacy error code (deprecated, use reasonCode instead)",
+          "deprecated": true
+         },
+         "reasonCode": {
+          "type": "string",
+          "description": "Machine-readable error code for programmatic error handling"
+         }
+        },
+        "required": [
+         "success"
+        ]
+       },
+       {
+        "type": "object",
+        "properties": {
+         "variable": {
+          "type": "string"
+         },
+         "config": {
+          "type": "object",
+          "properties": {
+           "aggregation": {
+            "type": "object",
+            "properties": {
+             "compute": {
+              "type": "string"
+             },
+             "forEachNode": {
+              "type": "boolean"
+             }
+            }
+           },
+           "interval": {
+            "type": "object",
+            "properties": {
+             "measure": {
+              "type": "string"
+             },
+             "interval": {
+              "type": "integer"
+             }
+            }
+           },
+           "filter": {
+            "type": "object",
+            "properties": {
+             "nodes": {
+              "type": "array",
+              "items": {
+               "type": "string"
+              }
+             },
+             "type": {
+              "type": "string"
+             }
+            }
+           },
+           "responseOptions": {
+            "type": "object",
+            "properties": {
+             "timezone": {
+              "type": "string"
+             }
+            }
+           }
+          }
+         },
+         "data": {
+          "type": "object",
+          "properties": {
+           "node1": {
+            "type": "array",
+            "items": {
+             "type": "object",
+             "properties": {
+              "timestamp": {
+               "type": "integer"
+              },
+              "aggregate": {
+               "type": "number"
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      ]
+     }
+    }
+   }
+  }
+ },
+ "security": [
+  {
+   "Authorization": []
+  }
+ ],
+ "method": "post",
+ "path": "/aggregates/variable/byTime",
+ "servers": [
+  {
+   "url": "https://api.{Region}.anedya.io/{API Version}",
+   "description": "Anedya v1 APIs",
+   "variables": {
+    "API Version": {
+     "description": "API Version",
+     "default": "v1",
+     "enum": [
+      "v1"
+     ]
+    },
+    "Region": {
+     "description": "Anedya region",
+     "default": "ap-in-1",
+     "enum": [
+      "ap-in-1"
+     ]
+    }
+   }
+  },
+  {
+   "url": "https://{Custom Domain}/{API Version}",
+   "description": "Custom domain configured in your Anedya Project",
+   "variables": {
+    "Custom Domain": {
+     "description": "Your custom domain (e.g., api.yourcompany.com)",
+     "default": "api.example.com"
+    },
+    "API Version": {
+     "description": "API Version",
+     "default": "v1",
+     "enum": [
+      "v1"
+     ]
+    }
+   }
+  }
+ ],
+ "securitySchemes": {
+  "Authorization": {
+   "type": "apiKey",
+   "name": "Authorization",
+   "in": "header",
+   "description": "API Key authentication. Pass your API key as a Bearer token in the Authorization header."
+  }
+ },
+ "jsonRequestBodyExample": {
+  "variable": "string",
+  "from": 0,
+  "to": 0,
+  "config": {
+   "aggregation": {
+    "compute": "sum",
+    "forEachNode": true
+   },
+   "interval": {
+    "measure": "year",
+    "interval": 0
+   },
+   "responseOptions": {
+    "timezone": "UTC"
+   },
+   "filter": {
+    "nodes": [
+     "string"
+    ],
+    "type": "include"
+   }
+  }
+ },
+ "info": {
+  "version": "1.0",
+  "title": "Anedya Platform APIs",
+  "description": "Anedya APIs provide a standardized way to interact and manage your IoT devices. You can also access the data and perform aggregations on the\ndata submitted by the devices.\n\n## Authentication\nThe APIs use API Keys to authenticate the access. You can create an API Key easily through Anedya Dashboard. Please note that the API Keys are\nproject specific and can be used to access data from a single project.\n\nThe API key needs to be passed in the Authorization header as follows:\n```\nAuthorization: Bearer <API_KEY>\n```"
+ },
+ "postman": {
+  "name": "Get Aggregation by Time",
+  "description": {
+   "content": "Time aggregates allows you to question answers like:\n  - What is the average value of a variable over a time period?\n  - What is maximum value of a variable over blocks of 15 minute?\n  - What is the difference between initial and last value of a variable over a week?\n\nTime aggregation APIs are very powerful APIs which allows you to summarize millions of datapoins into aggregated form on demand.\n:::note\nAggregation APIs incur charge based on how much data scanned to compute the output. Measured in GB-Scanned\n:::\n:::note\nMaximum processing time for each request is 10s\n:::\n\nFields `from` and `to` defines a global range from which data is read. This data is then processed as per provided `config` object.\nFirst option defines the type of aggregation you want to perform.\n\n| Aggregation | Description |\n|-|-|\n| `sum` | Sums all values over given interval |\n| `avg` | Computes average value over given interval |\n| `median` | Computes median value over given interval |\n| `min` | Computes minimum value over given interval |\n| `max` | Computes maximum value over given interval |\n| `diff` | Computes difference between first and last value over given interval. For example: If values are (1,2,3,1,2) the result will be 1|\n| `deltasum` | Computes difference between first and last value over given interval, but accounts for reset in counter between time ranges. For example: If values are (1,2,3,1,2) the result will be 5. i.e the decrease in value is neglected. Useful when your values are ever increasing, like energy or water meters|\n\nAlong with aggregation one more field `forEachNode` is specified which controls whether the aggregation should be performed for each individual node\nspecified or values from all nodes should be combined in single output. **Note: This feature works only when valid `filter` object is specified and type is `include`.**\n\n`interval` object defines the time intervals for aggregation. For example: Specifying aggregation as `max`, interval `type` to be `minute` and `interval`\nto be `5` will give maximum value of variable in intervals of 5 minutes for the time range specified in `to` and `from`.\n\n`filter` object allows you to perform aggregation only for a particular set of nodes or excluding particular set of nodes.",
+   "type": "text/plain"
+  },
+  "url": {
+   "path": [
+    "aggregates",
+    "variable",
+    "byTime"
+   ],
+   "host": [
+    "{{baseUrl}}"
+   ],
+   "query": [],
+   "variable": []
+  },
+  "header": [
+   {
+    "key": "Content-Type",
+    "value": "application/json"
+   },
+   {
+    "key": "Accept",
+    "value": "application/json"
+   }
+  ],
+  "method": "POST",
+  "body": {
+   "mode": "raw",
+   "raw": "",
+   "options": {
+    "raw": {
+     "language": "json"
+    }
+   }
+  },
+  "auth": {
+   "type": "apikey",
+   "apikey": [
+    {
+     "type": "any",
+     "value": "Authorization",
+     "key": "key"
+    },
+    {
+     "type": "any",
+     "value": "{{apiKey}}",
+     "key": "value"
+    },
+    {
+     "type": "any",
+     "value": "header",
+     "key": "in"
+    }
+   ]
+  }
+ }
+}

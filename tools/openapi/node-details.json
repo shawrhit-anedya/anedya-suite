@@ -1,0 +1,246 @@
+{
+ "tags": [
+  "Node management"
+ ],
+ "description": "Get details of one or more nodes",
+ "operationId": "node-details",
+ "requestBody": {
+  "content": {
+   "application/json": {
+    "schema": {
+     "type": "object",
+     "properties": {
+      "nodes": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "required": [
+      "nodes"
+     ]
+    }
+   }
+  }
+ },
+ "responses": {
+  "200": {
+   "description": "OK",
+   "content": {
+    "application/json": {
+     "schema": {
+      "allOf": [
+       {
+        "type": "object",
+        "title": "BaseResponse",
+        "description": "Standard response structure returned by all API endpoints",
+        "properties": {
+         "success": {
+          "type": "boolean",
+          "description": "Indicates whether the request was successful"
+         },
+         "error": {
+          "type": "string",
+          "description": "Error message if the request failed, empty if successful"
+         },
+         "errcode": {
+          "type": "integer",
+          "description": "Legacy error code (deprecated, use reasonCode instead)",
+          "deprecated": true
+         },
+         "reasonCode": {
+          "type": "string",
+          "description": "Machine-readable error code for programmatic error handling"
+         }
+        },
+        "required": [
+         "success"
+        ]
+       },
+       {
+        "type": "object",
+        "properties": {
+         "data": {
+          "type": "object",
+          "description": "Object containing node details keyed by node ID",
+          "additionalProperties": {
+           "type": "object",
+           "description": "Node details",
+           "properties": {
+            "nodeid": {
+             "type": "string",
+             "description": "Unique identifier for the node",
+             "format": "uuid"
+            },
+            "node_name": {
+             "type": "string",
+             "description": "Name of the node"
+            },
+            "node_desc": {
+             "type": "string",
+             "description": "Description of the node"
+            },
+            "deviceId": {
+             "type": "string",
+             "description": "Physical device ID bound to this node"
+            },
+            "nodeprojectid": {
+             "type": "string",
+             "description": "Project ID this node belongs to"
+            },
+            "nodeIdentifier": {
+             "type": "string",
+             "description": "Node identifier string"
+            },
+            "bindingstatus": {
+             "type": "boolean",
+             "description": "Whether a physical device is bound to this node"
+            },
+            "nodebindingkey": {
+             "type": "string",
+             "description": "Key used by physical device to bind to this node"
+            },
+            "connectionKey": {
+             "type": "string",
+             "description": "Connection key that devices use to authenticate and connect to the platform"
+            },
+            "created": {
+             "type": "integer",
+             "description": "Unix timestamp when node was created"
+            },
+            "modified": {
+             "type": "integer",
+             "description": "Unix timestamp when node was last modified"
+            },
+            "tags": {
+             "type": "array",
+             "description": "Tags attached to the node",
+             "items": {
+              "type": "object",
+              "properties": {
+               "key": {
+                "type": "string",
+                "description": "Tag key"
+               },
+               "value": {
+                "type": "string",
+                "description": "Tag value"
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      ]
+     }
+    }
+   }
+  }
+ },
+ "method": "post",
+ "path": "/node/details",
+ "servers": [
+  {
+   "url": "https://api.{Region}.anedya.io/{API Version}",
+   "description": "Anedya v1 APIs",
+   "variables": {
+    "API Version": {
+     "description": "API Version",
+     "default": "v1",
+     "enum": [
+      "v1"
+     ]
+    },
+    "Region": {
+     "description": "Anedya region",
+     "default": "ap-in-1",
+     "enum": [
+      "ap-in-1"
+     ]
+    }
+   }
+  },
+  {
+   "url": "https://{Custom Domain}/{API Version}",
+   "description": "Custom domain configured in your Anedya Project",
+   "variables": {
+    "Custom Domain": {
+     "description": "Your custom domain (e.g., api.yourcompany.com)",
+     "default": "api.example.com"
+    },
+    "API Version": {
+     "description": "API Version",
+     "default": "v1",
+     "enum": [
+      "v1"
+     ]
+    }
+   }
+  }
+ ],
+ "security": [
+  {
+   "Authorization": []
+  }
+ ],
+ "securitySchemes": {
+  "Authorization": {
+   "type": "apiKey",
+   "name": "Authorization",
+   "in": "header",
+   "description": "API Key authentication. Pass your API key as a Bearer token in the Authorization header."
+  }
+ },
+ "jsonRequestBodyExample": {
+  "nodes": [
+   "string"
+  ]
+ },
+ "info": {
+  "version": "1.0",
+  "title": "Anedya Platform APIs",
+  "description": "Anedya APIs provide a standardized way to interact and manage your IoT devices. You can also access the data and perform aggregations on the\ndata submitted by the devices.\n\n## Authentication\nThe APIs use API Keys to authenticate the access. You can create an API Key easily through Anedya Dashboard. Please note that the API Keys are\nproject specific and can be used to access data from a single project.\n\nThe API key needs to be passed in the Authorization header as follows:\n```\nAuthorization: Bearer <API_KEY>\n```"
+ },
+ "postman": {
+  "name": "Get node details",
+  "description": {
+   "content": "Get details of one or more nodes",
+   "type": "text/plain"
+  },
+  "url": {
+   "path": [
+    "node",
+    "details"
+   ],
+   "host": [
+    "{{baseUrl}}"
+   ],
+   "query": [],
+   "variable": []
+  },
+  "header": [
+   {
+    "key": "Content-Type",
+    "value": "application/json"
+   },
+   {
+    "key": "Accept",
+    "value": "application/json"
+   }
+  ],
+  "method": "POST",
+  "body": {
+   "mode": "raw",
+   "raw": "",
+   "options": {
+    "raw": {
+     "language": "json"
+    }
+   }
+  }
+ }
+}

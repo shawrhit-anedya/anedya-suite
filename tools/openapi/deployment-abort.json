@@ -1,0 +1,127 @@
+{
+ "tags": [
+  "OTA Deployments"
+ ],
+ "description": "Aborts a deployment. If device has yet to download the asset, or is downloaded but proceeding with installation will abort the update.\r\nDevices already downloaded and applied successfully will not be affected.",
+ "operationId": "deployment-abort",
+ "requestBody": {
+  "content": {
+   "application/json": {
+    "schema": {
+     "type": "object",
+     "properties": {
+      "deploymentId": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "deploymentId"
+     ]
+    }
+   }
+  }
+ },
+ "responses": {
+  "200": {
+   "description": "OK",
+   "content": {
+    "application/json": {
+     "schema": {
+      "type": "object",
+      "title": "BaseResponse",
+      "description": "Standard response structure returned by all API endpoints",
+      "properties": {
+       "success": {
+        "type": "boolean",
+        "description": "Indicates whether the request was successful"
+       },
+       "error": {
+        "type": "string",
+        "description": "Error message if the request failed, empty if successful"
+       },
+       "errcode": {
+        "type": "integer",
+        "description": "Legacy error code (deprecated, use reasonCode instead)",
+        "deprecated": true
+       },
+       "reasonCode": {
+        "type": "string",
+        "description": "Machine-readable error code for programmatic error handling"
+       }
+      },
+      "required": [
+       "success"
+      ]
+     }
+    }
+   }
+  }
+ },
+ "servers": [
+  {
+   "url": "http://api.anedya.io",
+   "description": "Anedya Platform APIs"
+  }
+ ],
+ "method": "post",
+ "path": "/deployments/abort",
+ "security": [
+  {
+   "Authorization": []
+  }
+ ],
+ "securitySchemes": {
+  "Authorization": {
+   "type": "apiKey",
+   "name": "Authorization",
+   "in": "header",
+   "description": "API Key authentication. Pass your API key as a Bearer token in the Authorization header."
+  }
+ },
+ "jsonRequestBodyExample": {
+  "deploymentId": "string"
+ },
+ "info": {
+  "version": "1.0",
+  "title": "Anedya Platform APIs",
+  "description": "Anedya APIs provide a standardized way to interact and manage your IoT devices. You can also access the data and perform aggregations on the\ndata submitted by the devices.\n\n## Authentication\nThe APIs use API Keys to authenticate the access. You can create an API Key easily through Anedya Dashboard. Please note that the API Keys are\nproject specific and can be used to access data from a single project.\n\nThe API key needs to be passed in the Authorization header as follows:\n```\nAuthorization: Bearer <API_KEY>\n```"
+ },
+ "postman": {
+  "name": "Abort a deployment",
+  "description": {
+   "content": "Aborts a deployment. If device has yet to download the asset, or is downloaded but proceeding with installation will abort the update.\r\nDevices already downloaded and applied successfully will not be affected.",
+   "type": "text/plain"
+  },
+  "url": {
+   "path": [
+    "deployments",
+    "abort"
+   ],
+   "host": [
+    "{{baseUrl}}"
+   ],
+   "query": [],
+   "variable": []
+  },
+  "header": [
+   {
+    "key": "Content-Type",
+    "value": "application/json"
+   },
+   {
+    "key": "Accept",
+    "value": "application/json"
+   }
+  ],
+  "method": "POST",
+  "body": {
+   "mode": "raw",
+   "raw": "",
+   "options": {
+    "raw": {
+     "language": "json"
+    }
+   }
+  }
+ }
+}

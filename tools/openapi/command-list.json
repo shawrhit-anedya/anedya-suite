@@ -1,0 +1,279 @@
+{
+ "tags": [
+  "Commands"
+ ],
+ "description": "List all issued commands. This API also returns expired commands.\n\n:::note\nThis API can list maximum of 100 commands in a single API call.\n:::\n\nApply filter to get list of filtered commands. Filter is optional",
+ "operationId": "command-list",
+ "requestBody": {
+  "content": {
+   "application/json": {
+    "schema": {
+     "type": "object",
+     "properties": {
+      "filter": {
+       "type": "object",
+       "properties": {
+        "issuedAfter": {
+         "type": "string"
+        },
+        "issuedBefore": {
+         "type": "string"
+        },
+        "nodeId": {
+         "type": "string"
+        },
+        "status": {
+         "type": "array",
+         "items": {
+          "type": "string",
+          "enum": [
+           "pending",
+           "received",
+           "processing",
+           "success",
+           "failure",
+           "invalidated"
+          ]
+         }
+        },
+        "identifier": {
+         "type": "string"
+        }
+       }
+      },
+      "limit": {
+       "type": "integer"
+      },
+      "offset": {
+       "type": "integer"
+      }
+     }
+    }
+   }
+  }
+ },
+ "responses": {
+  "2XX": {
+   "description": "Success",
+   "content": {
+    "application/json": {
+     "schema": {
+      "allOf": [
+       {
+        "type": "object",
+        "title": "BaseResponse",
+        "description": "Standard response structure returned by all API endpoints",
+        "properties": {
+         "success": {
+          "type": "boolean",
+          "description": "Indicates whether the request was successful"
+         },
+         "error": {
+          "type": "string",
+          "description": "Error message if the request failed, empty if successful"
+         },
+         "errcode": {
+          "type": "integer",
+          "description": "Legacy error code (deprecated, use reasonCode instead)",
+          "deprecated": true
+         },
+         "reasonCode": {
+          "type": "string",
+          "description": "Machine-readable error code for programmatic error handling"
+         }
+        },
+        "required": [
+         "success"
+        ]
+       },
+       {
+        "type": "object",
+        "properties": {
+         "reasonCode": {
+          "type": "string"
+         },
+         "count": {
+          "type": "integer"
+         },
+         "totalCount": {
+          "type": "integer"
+         },
+         "data": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "id": {
+             "type": "string"
+            },
+            "identifier": {
+             "type": "string"
+            },
+            "status": {
+             "type": "string",
+             "enum": [
+              "received",
+              "processing",
+              "success",
+              "failure",
+              "pending",
+              "invalidated"
+             ]
+            },
+            "updatedOn": {
+             "type": "integer"
+            },
+            "expired": {
+             "type": "boolean"
+            },
+            "expiry": {
+             "type": "integer"
+            },
+            "issuedAt": {
+             "type": "integer"
+            }
+           }
+          }
+         },
+         "next": {
+          "type": "string"
+         }
+        }
+       }
+      ]
+     }
+    }
+   }
+  }
+ },
+ "security": [
+  {
+   "Authorization": []
+  }
+ ],
+ "method": "post",
+ "path": "/commands/list",
+ "servers": [
+  {
+   "url": "https://api.{Region}.anedya.io/{API Version}",
+   "description": "Anedya v1 APIs",
+   "variables": {
+    "API Version": {
+     "description": "API Version",
+     "default": "v1",
+     "enum": [
+      "v1"
+     ]
+    },
+    "Region": {
+     "description": "Anedya region",
+     "default": "ap-in-1",
+     "enum": [
+      "ap-in-1"
+     ]
+    }
+   }
+  },
+  {
+   "url": "https://{Custom Domain}/{API Version}",
+   "description": "Custom domain configured in your Anedya Project",
+   "variables": {
+    "Custom Domain": {
+     "description": "Your custom domain (e.g., api.yourcompany.com)",
+     "default": "api.example.com"
+    },
+    "API Version": {
+     "description": "API Version",
+     "default": "v1",
+     "enum": [
+      "v1"
+     ]
+    }
+   }
+  }
+ ],
+ "securitySchemes": {
+  "Authorization": {
+   "type": "apiKey",
+   "name": "Authorization",
+   "in": "header",
+   "description": "API Key authentication. Pass your API key as a Bearer token in the Authorization header."
+  }
+ },
+ "jsonRequestBodyExample": {
+  "filter": {
+   "issuedAfter": "string",
+   "issuedBefore": "string",
+   "nodeId": "string",
+   "status": [
+    "pending"
+   ],
+   "identifier": "string"
+  },
+  "limit": 0,
+  "offset": 0
+ },
+ "info": {
+  "version": "1.0",
+  "title": "Anedya Platform APIs",
+  "description": "Anedya APIs provide a standardized way to interact and manage your IoT devices. You can also access the data and perform aggregations on the\ndata submitted by the devices.\n\n## Authentication\nThe APIs use API Keys to authenticate the access. You can create an API Key easily through Anedya Dashboard. Please note that the API Keys are\nproject specific and can be used to access data from a single project.\n\nThe API key needs to be passed in the Authorization header as follows:\n```\nAuthorization: Bearer <API_KEY>\n```"
+ },
+ "postman": {
+  "name": "List all issued command",
+  "description": {
+   "content": "List all issued commands. This API also returns expired commands.\n\n:::note\nThis API can list maximum of 100 commands in a single API call.\n:::\n\nApply filter to get list of filtered commands. Filter is optional",
+   "type": "text/plain"
+  },
+  "url": {
+   "path": [
+    "commands",
+    "list"
+   ],
+   "host": [
+    "{{baseUrl}}"
+   ],
+   "query": [],
+   "variable": []
+  },
+  "header": [
+   {
+    "key": "Content-Type",
+    "value": "application/json"
+   },
+   {
+    "key": "Accept",
+    "value": "application/json"
+   }
+  ],
+  "method": "POST",
+  "body": {
+   "mode": "raw",
+   "raw": "",
+   "options": {
+    "raw": {
+     "language": "json"
+    }
+   }
+  },
+  "auth": {
+   "type": "apikey",
+   "apikey": [
+    {
+     "type": "any",
+     "value": "Authorization",
+     "key": "key"
+    },
+    {
+     "type": "any",
+     "value": "{{apiKey}}",
+     "key": "value"
+    },
+    {
+     "type": "any",
+     "value": "header",
+     "key": "in"
+    }
+   ]
+  }
+ }
+}

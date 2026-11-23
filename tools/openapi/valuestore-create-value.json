@@ -1,0 +1,221 @@
+{
+ "tags": [
+  "ValueStore"
+ ],
+ "description": ":::note\nThis API supports Access Tokens\n:::\nCreates a value in the value store if does not exist, updates if exist.\n:::note\nYou can store maximum of 512kB of data in a value\n:::",
+ "operationId": "valuestore-createValue",
+ "requestBody": {
+  "content": {
+   "application/json": {
+    "schema": {
+     "type": "object",
+     "properties": {
+      "namespace": {
+       "type": "object",
+       "properties": {
+        "scope": {
+         "type": "string",
+         "enum": [
+          "global",
+          "node"
+         ]
+        },
+        "id": {
+         "type": "string",
+         "description": "Expects a project wide unique string ID for `global` and expects valid nodeID string in case scope is `node`\r\n"
+        }
+       },
+       "required": [
+        "scope",
+        "id"
+       ]
+      },
+      "key": {
+       "type": "string"
+      },
+      "value": {
+       "type": "string"
+      },
+      "type": {
+       "type": "string",
+       "enum": [
+        "string",
+        "binary",
+        "float",
+        "boolean"
+       ]
+      }
+     },
+     "required": [
+      "namespace",
+      "key",
+      "value",
+      "type"
+     ]
+    }
+   }
+  }
+ },
+ "responses": {
+  "200": {
+   "description": "OK",
+   "content": {
+    "application/json": {
+     "schema": {
+      "type": "object",
+      "title": "BaseResponse",
+      "description": "Standard response structure returned by all API endpoints",
+      "properties": {
+       "success": {
+        "type": "boolean",
+        "description": "Indicates whether the request was successful"
+       },
+       "error": {
+        "type": "string",
+        "description": "Error message if the request failed, empty if successful"
+       },
+       "errcode": {
+        "type": "integer",
+        "description": "Legacy error code (deprecated, use reasonCode instead)",
+        "deprecated": true
+       },
+       "reasonCode": {
+        "type": "string",
+        "description": "Machine-readable error code for programmatic error handling"
+       }
+      },
+      "required": [
+       "success"
+      ]
+     }
+    }
+   }
+  }
+ },
+ "security": [
+  {
+   "Authorization": []
+  }
+ ],
+ "method": "post",
+ "path": "/valuestore/setValue",
+ "servers": [
+  {
+   "url": "https://api.{Region}.anedya.io/{API Version}",
+   "description": "Anedya v1 APIs",
+   "variables": {
+    "API Version": {
+     "description": "API Version",
+     "default": "v1",
+     "enum": [
+      "v1"
+     ]
+    },
+    "Region": {
+     "description": "Anedya region",
+     "default": "ap-in-1",
+     "enum": [
+      "ap-in-1"
+     ]
+    }
+   }
+  },
+  {
+   "url": "https://{Custom Domain}/{API Version}",
+   "description": "Custom domain configured in your Anedya Project",
+   "variables": {
+    "Custom Domain": {
+     "description": "Your custom domain (e.g., api.yourcompany.com)",
+     "default": "api.example.com"
+    },
+    "API Version": {
+     "description": "API Version",
+     "default": "v1",
+     "enum": [
+      "v1"
+     ]
+    }
+   }
+  }
+ ],
+ "securitySchemes": {
+  "Authorization": {
+   "type": "apiKey",
+   "name": "Authorization",
+   "in": "header",
+   "description": "API Key authentication. Pass your API key as a Bearer token in the Authorization header."
+  }
+ },
+ "jsonRequestBodyExample": {
+  "namespace": {
+   "scope": "global",
+   "id": "string"
+  },
+  "key": "string",
+  "value": "string",
+  "type": "string"
+ },
+ "info": {
+  "version": "1.0",
+  "title": "Anedya Platform APIs",
+  "description": "Anedya APIs provide a standardized way to interact and manage your IoT devices. You can also access the data and perform aggregations on the\ndata submitted by the devices.\n\n## Authentication\nThe APIs use API Keys to authenticate the access. You can create an API Key easily through Anedya Dashboard. Please note that the API Keys are\nproject specific and can be used to access data from a single project.\n\nThe API key needs to be passed in the Authorization header as follows:\n```\nAuthorization: Bearer <API_KEY>\n```"
+ },
+ "postman": {
+  "name": "Set a Value",
+  "description": {
+   "content": ":::note\nThis API supports Access Tokens\n:::\nCreates a value in the value store if does not exist, updates if exist.\n:::note\nYou can store maximum of 512kB of data in a value\n:::",
+   "type": "text/plain"
+  },
+  "url": {
+   "path": [
+    "valuestore",
+    "setValue"
+   ],
+   "host": [
+    "{{baseUrl}}"
+   ],
+   "query": [],
+   "variable": []
+  },
+  "header": [
+   {
+    "key": "Content-Type",
+    "value": "application/json"
+   },
+   {
+    "key": "Accept",
+    "value": "application/json"
+   }
+  ],
+  "method": "POST",
+  "body": {
+   "mode": "raw",
+   "raw": "",
+   "options": {
+    "raw": {
+     "language": "json"
+    }
+   }
+  },
+  "auth": {
+   "type": "apikey",
+   "apikey": [
+    {
+     "type": "any",
+     "value": "Authorization",
+     "key": "key"
+    },
+    {
+     "type": "any",
+     "value": "{{apiKey}}",
+     "key": "value"
+    },
+    {
+     "type": "any",
+     "value": "header",
+     "key": "in"
+    }
+   ]
+  }
+ }
+}

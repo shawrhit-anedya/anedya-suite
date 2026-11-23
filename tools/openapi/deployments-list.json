@@ -1,0 +1,202 @@
+{
+ "tags": [
+  "OTA Deployments"
+ ],
+ "description": "Get list of all deployments. The API returns preliminary data for each deployment, like status, current stage\r\ntotal number of successes and failures.",
+ "operationId": "deployments-list",
+ "requestBody": {
+  "content": {
+   "application/json": {
+    "schema": {
+     "type": "object",
+     "properties": {
+      "filter": {
+       "type": "object",
+       "properties": {
+        "status": {
+         "type": "string"
+        }
+       }
+      },
+      "limit": {
+       "type": "integer"
+      },
+      "offset": {
+       "type": "integer"
+      }
+     }
+    }
+   }
+  }
+ },
+ "responses": {
+  "200": {
+   "description": "OK",
+   "content": {
+    "application/json": {
+     "schema": {
+      "allOf": [
+       {
+        "type": "object",
+        "title": "BaseResponse",
+        "description": "Standard response structure returned by all API endpoints",
+        "properties": {
+         "success": {
+          "type": "boolean",
+          "description": "Indicates whether the request was successful"
+         },
+         "error": {
+          "type": "string",
+          "description": "Error message if the request failed, empty if successful"
+         },
+         "errcode": {
+          "type": "integer",
+          "description": "Legacy error code (deprecated, use reasonCode instead)",
+          "deprecated": true
+         },
+         "reasonCode": {
+          "type": "string",
+          "description": "Machine-readable error code for programmatic error handling"
+         }
+        },
+        "required": [
+         "success"
+        ]
+       },
+       {
+        "type": "object",
+        "properties": {
+         "count": {
+          "type": "integer",
+          "description": "Number of deployments returned in the current response"
+         },
+         "data": {
+          "type": "array",
+          "description": "Array of deployment objects",
+          "items": {
+           "type": "object",
+           "title": "Deployment",
+           "properties": {
+            "deploymentId": {
+             "type": "string"
+            },
+            "deploymentName": {
+             "type": "string"
+            },
+            "status": {
+             "type": "string"
+            },
+            "stage": {
+             "type": "integer",
+             "description": "Current deployment or stage count"
+            },
+            "progress": {
+             "type": "integer"
+            },
+            "success": {
+             "type": "integer",
+             "description": "Number of devices reported success so far"
+            },
+            "failure": {
+             "type": "integer",
+             "description": "Number of devices reported failure so far"
+            },
+            "skipped": {
+             "type": "integer",
+             "description": "Number of devices which has skipped this deplyment"
+            },
+            "startTime": {
+             "type": "integer",
+             "description": "When deployment phase was started or will start"
+            },
+            "expiryTime": {
+             "type": "integer",
+             "description": "Time at which deployment will expire"
+            }
+           }
+          }
+         },
+         "next": {
+          "type": "integer",
+          "description": "Offset for the next page of results"
+         }
+        }
+       }
+      ]
+     }
+    }
+   }
+  }
+ },
+ "servers": [
+  {
+   "url": "http://api.anedya.io",
+   "description": "Anedya Platform APIs"
+  }
+ ],
+ "method": "post",
+ "path": "/deployments/list",
+ "security": [
+  {
+   "Authorization": []
+  }
+ ],
+ "securitySchemes": {
+  "Authorization": {
+   "type": "apiKey",
+   "name": "Authorization",
+   "in": "header",
+   "description": "API Key authentication. Pass your API key as a Bearer token in the Authorization header."
+  }
+ },
+ "jsonRequestBodyExample": {
+  "filter": {
+   "status": "string"
+  },
+  "limit": 0,
+  "offset": 0
+ },
+ "info": {
+  "version": "1.0",
+  "title": "Anedya Platform APIs",
+  "description": "Anedya APIs provide a standardized way to interact and manage your IoT devices. You can also access the data and perform aggregations on the\ndata submitted by the devices.\n\n## Authentication\nThe APIs use API Keys to authenticate the access. You can create an API Key easily through Anedya Dashboard. Please note that the API Keys are\nproject specific and can be used to access data from a single project.\n\nThe API key needs to be passed in the Authorization header as follows:\n```\nAuthorization: Bearer <API_KEY>\n```"
+ },
+ "postman": {
+  "name": "Get deployment list",
+  "description": {
+   "content": "Get list of all deployments. The API returns preliminary data for each deployment, like status, current stage\r\ntotal number of successes and failures.",
+   "type": "text/plain"
+  },
+  "url": {
+   "path": [
+    "deployments",
+    "list"
+   ],
+   "host": [
+    "{{baseUrl}}"
+   ],
+   "query": [],
+   "variable": []
+  },
+  "header": [
+   {
+    "key": "Content-Type",
+    "value": "application/json"
+   },
+   {
+    "key": "Accept",
+    "value": "application/json"
+   }
+  ],
+  "method": "POST",
+  "body": {
+   "mode": "raw",
+   "raw": "",
+   "options": {
+    "raw": {
+     "language": "json"
+    }
+   }
+  }
+ }
+}

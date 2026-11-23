@@ -1,0 +1,238 @@
+{
+ "tags": [
+  "Asset Management"
+ ],
+ "description": "Lists all uploaded assets with all metadata and information. You can list upto 100 assets.\nYou can fetch upto 100 assets in a single request.\n",
+ "operationId": "assets-list",
+ "requestBody": {
+  "content": {
+   "application/json": {
+    "schema": {
+     "type": "object",
+     "properties": {
+      "filter": {
+       "type": "object",
+       "properties": {
+        "orderby": {
+         "type": "string",
+         "enum": [
+          "aidentifiersset",
+          "creation",
+          "assetsize",
+          "astatussset"
+         ]
+        },
+        "status": {
+         "type": "string",
+         "enum": [
+          "uploadpending",
+          "queued",
+          "merging",
+          "deployable",
+          "mergefailed"
+         ]
+        },
+        "order": {
+         "type": "string",
+         "enum": [
+          "asc",
+          "desc"
+         ]
+        }
+       }
+      },
+      "limit": {
+       "type": "integer",
+       "default": 100
+      },
+      "offset": {
+       "type": "integer",
+       "default": 0
+      }
+     }
+    }
+   }
+  }
+ },
+ "responses": {
+  "200": {
+   "description": "OK",
+   "content": {
+    "application/json": {
+     "schema": {
+      "allOf": [
+       {
+        "type": "object",
+        "title": "BaseResponse",
+        "description": "Standard response structure returned by all API endpoints",
+        "properties": {
+         "success": {
+          "type": "boolean",
+          "description": "Indicates whether the request was successful"
+         },
+         "error": {
+          "type": "string",
+          "description": "Error message if the request failed, empty if successful"
+         },
+         "errcode": {
+          "type": "integer",
+          "description": "Legacy error code (deprecated, use reasonCode instead)",
+          "deprecated": true
+         },
+         "reasonCode": {
+          "type": "string",
+          "description": "Machine-readable error code for programmatic error handling"
+         }
+        },
+        "required": [
+         "success"
+        ]
+       },
+       {
+        "type": "object",
+        "properties": {
+         "count": {
+          "type": "integer",
+          "description": "Returns number of entries returned in the current request"
+         },
+         "totalCount": {
+          "type": "integer",
+          "description": "Returns the total count of the assets. "
+         },
+         "totalStorage": {
+          "type": "integer",
+          "description": "Storage occupied by all assets, in bytes"
+         },
+         "data": {
+          "type": "array",
+          "description": "Array of asset objects",
+          "items": {
+           "type": "object",
+           "properties": {
+            "assetId": {
+             "type": "string",
+             "description": "Unique identifier for the asset"
+            },
+            "assetIdentifier": {
+             "type": "string",
+             "description": "User-defined identifier for the asset type"
+            },
+            "assetDesc": {
+             "type": "string",
+             "description": "Description of the asset"
+            },
+            "assetMeta": {
+             "type": "object",
+             "description": "Custom metadata key-value pairs",
+             "maxProperties": 50
+            },
+            "assetSize": {
+             "type": "integer",
+             "description": "Size of the asset in bytes"
+            },
+            "assetCurrentVersion": {
+             "type": "string",
+             "description": "List API returns the most recently uploaded version by time.\n"
+            },
+            "created": {
+             "type": "integer"
+            },
+            "assetStatus": {
+             "type": "string",
+             "enum": [
+              "uploadpending",
+              "queued",
+              "merging",
+              "deployable",
+              "mergefailed"
+             ],
+             "description": "Current status of the asset. Assets with `deployable` status only can be used to deploy an OTA Update"
+            }
+           }
+          }
+         },
+         "next": {
+          "type": "integer"
+         }
+        }
+       }
+      ]
+     }
+    }
+   }
+  }
+ },
+ "servers": [
+  {
+   "url": "http://api.anedya.io",
+   "description": "Anedya Platform APIs"
+  }
+ ],
+ "method": "post",
+ "path": "/assets/list",
+ "security": [
+  {
+   "Authorization": []
+  }
+ ],
+ "securitySchemes": {
+  "Authorization": {
+   "type": "apiKey",
+   "name": "Authorization",
+   "in": "header",
+   "description": "API Key authentication. Pass your API key as a Bearer token in the Authorization header."
+  }
+ },
+ "jsonRequestBodyExample": {
+  "filter": {
+   "orderby": "aidentifiersset",
+   "status": "uploadpending",
+   "order": "asc"
+  },
+  "limit": 100,
+  "offset": 0
+ },
+ "info": {
+  "version": "1.0",
+  "title": "Anedya Platform APIs",
+  "description": "Anedya APIs provide a standardized way to interact and manage your IoT devices. You can also access the data and perform aggregations on the\ndata submitted by the devices.\n\n## Authentication\nThe APIs use API Keys to authenticate the access. You can create an API Key easily through Anedya Dashboard. Please note that the API Keys are\nproject specific and can be used to access data from a single project.\n\nThe API key needs to be passed in the Authorization header as follows:\n```\nAuthorization: Bearer <API_KEY>\n```"
+ },
+ "postman": {
+  "name": "List all Assets",
+  "description": {
+   "content": "Lists all uploaded assets with all metadata and information. You can list upto 100 assets.\nYou can fetch upto 100 assets in a single request.\n",
+   "type": "text/plain"
+  },
+  "url": {
+   "path": [
+    "assets",
+    "list"
+   ],
+   "host": [
+    "{{baseUrl}}"
+   ],
+   "query": [],
+   "variable": []
+  },
+  "header": [
+   {
+    "key": "Content-Type",
+    "value": "application/json"
+   },
+   {
+    "key": "Accept",
+    "value": "application/json"
+   }
+  ],
+  "method": "POST",
+  "body": {
+   "mode": "raw",
+   "raw": "",
+   "options": {
+    "raw": {
+     "language": "json"
+    }
+   }
+  }
+ }
+}
