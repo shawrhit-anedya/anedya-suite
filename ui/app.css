@@ -1061,3 +1061,40 @@ table.vtab th { white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+
+/* ================================================================ Collapsible node sections */
+.panel-tools { display: flex; justify-content: flex-end; gap: 4px; margin: 22px 0 -6px; }
+section.panel.fold { padding: 0; overflow: hidden; }
+.fold-head { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 15px 20px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background-color 0.16s var(--ease-out); }
+.fold-head:hover { background: var(--paper-2); }
+.fold-head:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.fold-head h3 { margin: 0; font-size: 15px; }
+.fold-head .route { color: var(--ink-3); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fold-chev { display: inline-grid; place-items: center; width: 18px; height: 18px; align-self: center; color: var(--ink-3); transition: transform 0.25s var(--ease-out); flex: none; }
+.fold-chev .i { width: 16px; height: 16px; }
+.fold.open > .fold-head .fold-chev, .fold-inline[aria-expanded="true"] .fold-chev { transform: rotate(90deg); }
+.fold > .panel-body { display: none; padding: 0 20px 20px; }
+.fold.open > .panel-body { display: block; animation: page-in 0.3s var(--ease-out) both; }
+.fold.open > .fold-head { border-bottom: 1px solid var(--rule); margin-bottom: 14px; }
+.fold-inline { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; padding: 2px 6px 2px 0; border-radius: 6px; }
+.fold-inline:hover b { color: var(--blue-ink); }
+.fold-inline:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+button.more { display: block; margin: 10px auto 4px; padding: 6px 14px; border: 1px solid var(--edge); border-radius: 99px; background: var(--sheet); color: var(--ink-2); font: 500 12.5px var(--sans); cursor: pointer; transition: border-color 0.16s, color 0.16s; }
+button.more:hover { border-color: var(--rule-strong); color: var(--ink); }
+button.more:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+tr.more-row td { border-bottom: 0; padding: 4px 0 8px; }
+
+/* ================================================================ Compact node header: two-column spec, actions in a row */
+.cockpit-top { grid-template-columns: 1fr; gap: 0; padding: 6px; }
+dl.spec { grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr); }
+dl.spec dt, dl.spec dd { padding: 7px 12px; }
+dl.spec dd { overflow: hidden; text-overflow: ellipsis; }
+dl.spec dd.mono { word-break: normal; white-space: nowrap; }
+dl.spec dt:nth-last-child(2), dl.spec dd:last-child, dl.spec dt:nth-last-child(4), dl.spec dd:nth-last-child(3) { border-bottom: 0; }
+.cockpit-actions { display: flex; flex-direction: row; gap: 8px; justify-content: flex-end; padding: 10px 12px 6px; border-top: 1px solid var(--rule); }
+@media (max-width: 1180px) { dl.spec { grid-template-columns: max-content minmax(0, 1fr); } }
+dl.spec dd { display: flex; align-items: baseline; min-width: 0; }
+dl.spec dd .sv { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+dl.spec dd .use { flex: none; }
+section.panel.fold { margin-top: 12px; }
+.panel-tools + section.panel.fold { margin-top: 8px; }

@@ -54,6 +54,7 @@ const ICONS = {
   sync: '<path d="M20 11a8 8 0 0 0-14.3-4.3L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4.3L20 15M20 20v-5h-5"/>',
   search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
   back: '<path d="M19 12H6M11 6l-6 6 6 6"/>',
+  chevron: '<path d="M9 6l6 6-6 6"/>',
   chip: '<rect x="6" y="6" width="12" height="12" rx="1.5"/><path d="M9 2.5V6M15 2.5V6M9 18v3.5M15 18v3.5M2.5 9H6M2.5 15H6M18 9h3.5M18 15h3.5"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16v4Z"/>',
 };
@@ -908,7 +909,7 @@ PAGES.node = (id) => {
     n.node_desc ? h('p.page-desc', n.node_desc) : null);
   const hs = health(id);
   const dl = h('dl.spec');
-  const row = (k, v, opts = {}) => { if (v == null || v === '') return; dl.append(h('dt', k), h('dd', { class: opts.mono ? 'mono' : '' }, v, opts.copy ? h('button.use', { onclick: () => copy(String(opts.copy), `${k} copied`) }, 'copy') : null, opts.reveal ? revealBtn(opts.reveal) : null)); };
+  const row = (k, v, opts = {}) => { if (v == null || v === '') return; dl.append(h('dt', k), h('dd', { class: opts.mono ? 'mono' : '', title: opts.mono && !opts.reveal ? String(v) : null }, h('span.sv', v), opts.copy ? h('button.use', { onclick: () => copy(String(opts.copy), `${k} copied`) }, 'copy') : null, opts.reveal ? revealBtn(opts.reveal) : null)); };
   row('Node ID', id, { mono: true, copy: id });
   row('Device ID', n.deviceId, { mono: true, copy: n.deviceId });
   row('Bound', n.bindingstatus === undefined ? null : n.bindingstatus ? 'Yes, a physical device is bound' : 'No device bound');
@@ -922,12 +923,13 @@ PAGES.node = (id) => {
     h('button.btn.primary', { disabled: isBench, onclick: () => benchFromNode(n) }, icon('chip'), isBench ? 'Bench device' : 'Use as bench device'),
     h('button.btn', { onclick: async () => { const e = await api('/v1/node/details', { nodes: [id] }); if (e.ok && e.json.data && e.json.data[id]) { Object.assign(n, e.json.data[id], { _hay: null }); if (!nodeById(id)) nodeCache().list.push(n); saveNodes(); go('node', id); } else toast(errText(e)); } }, icon('sync'), 'Refresh'))));
 
-  wrap.append(panel('Variables', 'Most recently updated first. Click one to chart it.', latestPanel(id)));
-  wrap.append(panel('Node ValueStore', `Keys in this node's namespace.`, vsBrowser({ scope: 'node', id, fixed: true })));
-  wrap.append(panel('Commands', 'Recent commands for this node, and send a new one.', commandsPanel(id)));
-  wrap.append(panel('Device logs', 'Logs the device submitted through /v1/logs/submitLogs.', logsPanel(id)));
-  wrap.append(panel('Child nodes', null, childPanel(id)));
-  wrap.append(panel('Edit node', null, editPanel(n)));
+  wrap.append(h('div.panel-tools', h('button.btn.sm.ghost', { onclick: () => toggleAllPanels(wrap, true) }, 'Expand all'), h('button.btn.sm.ghost', { onclick: () => toggleAllPanels(wrap, false) }, 'Collapse all')));
+  wrap.append(panel('Variables', 'Most recently updated first. Click one to chart it.', () => latestPanel(id), { key: 'vars', open: true }));
+  wrap.append(panel('Node ValueStore', `Keys in this node's namespace.`, () => vsBrowser({ scope: 'node', id, fixed: true }), { key: 'vs' }));
+  wrap.append(panel('Commands', 'Recent commands for this node, and send a new one.', () => commandsPanel(id), { key: 'cmd' }));
+  wrap.append(panel('Device logs', 'Logs the device submitted through /v1/logs/submitLogs.', () => logsPanel(id), { key: 'logs' }));
+  wrap.append(panel('Child nodes', null, () => childPanel(id), { key: 'child' }));
+  wrap.append(panel('Edit node', null, () => editPanel(n), { key: 'edit' }));
   return wrap;
 };
 function statusPill(hs) {
@@ -937,9 +939,28 @@ function statusPill(hs) {
 function revealBtn(secret) {
   return h('button.use', { onclick: (e) => { const dd = e.target.parentElement; dd.firstChild.textContent = secret; e.target.remove(); } }, 'reveal');
 }
-function panel(title, desc, body) {
-  return h('section.panel', h('div.op-head', h('h3', title), desc ? h('span.route', desc) : null), body);
+/* Collapsible section. With a body function the content is built (and its API calls made)
+   only the first time it opens. Open/closed state is remembered per section. */
+function panel(title, desc, body, opts = {}) {
+  if (typeof body !== 'function') return h('section.panel', h('div.op-head', h('h3', title), desc ? h('span.route', desc) : null), body);
+  const mem = (S.panelOpen ||= {});
+  let open = opts.key && mem[opts.key] != null ? mem[opts.key] : !!opts.open;
+  let built = false;
+  const content = h('div.panel-body');
+  const sec = h('section.panel.fold');
+  const btn = h('button.fold-head', { 'aria-expanded': String(open), onclick: () => set(!open) },
+    h('span.fold-chev', icon('chevron')), h('h3', title), desc ? h('span.route', desc) : null);
+  const set = (v) => {
+    open = v; sec.classList.toggle('open', v); btn.setAttribute('aria-expanded', String(v));
+    if (v && !built) { built = true; add(content, [body()]); }
+    if (opts.key) { mem[opts.key] = v; saveState(); }
+  };
+  sec._fold = set;
+  sec.append(btn, content);
+  set(open);
+  return sec;
 }
+function toggleAllPanels(root, v) { for (const s of root.querySelectorAll('section.fold')) s._fold && s._fold(v); }
 async function benchFromNode(n) {
   const p = prof();
   let key = n.connectionKey;
@@ -966,7 +987,7 @@ async function getVariables(force) {
 const VAR_WINDOWS = [['1 hour', 3600], ['24 hours', 86400], ['7 days', 604800], ['All', 0]];
 function latestPanel(id) {
   const box = h('div.varpanel');
-  const st = (opUI['vars-' + id] ||= { win: 86400, q: '', rows: null, open: null });
+  const st = (opUI['vars-' + id] ||= { win: 86400, q: '', rows: null, open: null, allCards: false, allRows: false, showQuiet: false });
   const chartBox = h('div');
   const tableBox = h('div');
   const q = h('input.filter', { type: 'search', placeholder: 'Find a variable on this node', value: st.q, oninput: (e) => { st.q = e.target.value.toLowerCase(); draw(); } });
@@ -984,7 +1005,6 @@ function latestPanel(id) {
     });
     st.rows.sort((a, b) => (b.ts || 0) - (a.ts || 0));
     st.loadedAt = Date.now();
-    if (!st.open) { const first = st.rows.find((r) => r.ts && r.v.type !== 'geo'); if (first) st.open = first.v.variable; }
     draw();
   };
   function draw() {
@@ -996,7 +1016,9 @@ function latestPanel(id) {
     const quiet = st.rows.filter((r) => !(r.ts && r.ts >= cutoff) && match(r));
     const label = VAR_WINDOWS.find(([, s]) => s === st.win)[0].toLowerCase();
     tableBox.append(h('p.var-sum', h('b', `${active.length}`), st.win ? ` variable${active.length === 1 ? '' : 's'} received data in the last ${label}` : ` variable${active.length === 1 ? '' : 's'} have data`, quiet.length ? h('span.muted', ` · ${quiet.length} quiet`) : null));
-    tableBox.append(signalGrid(id, active, st, draw));
+    const CARDS = 4, ROWS = 8;
+    tableBox.append(signalGrid(id, st.allCards ? active : active.slice(0, CARDS), st, draw));
+    if (active.length > CARDS) tableBox.append(h('button.more', { onclick: () => { st.allCards = !st.allCards; draw(); } }, st.allCards ? 'Show fewer cards' : `Show all ${active.length} cards`));
     const row = (r) => {
       const on = st.open === r.v.variable;
       const val = r.point ? (typeof r.point.value === 'object' ? JSON.stringify(r.point.value) : String(r.point.value)) : r.err ? r.err : 'no data';
@@ -1010,11 +1032,16 @@ function latestPanel(id) {
     };
     const t = h('table.ftab.vartab', h('thead', h('tr', h('th', 'Variable'), h('th', 'Type'), h('th', 'Last value'), h('th', 'Age'), h('th', 'Timestamp'))));
     const tb = h('tbody');
-    active.forEach((r) => { tb.append(row(r)); if (st.open === r.v.variable) tb.append(h('tr.chart-row', h('td', { colspan: 5 }, seriesChart(id, r.v, r.ts)))); });
+    const openIdx = active.findIndex((r) => r.v.variable === st.open);
+    const limit = st.allRows || st.q ? active.length : Math.max(ROWS, openIdx + 1);
+    active.slice(0, limit).forEach((r) => { tb.append(row(r)); if (st.open === r.v.variable) tb.append(h('tr.chart-row', h('td', { colspan: 5 }, seriesChart(id, r.v, r.ts)))); });
+    if (active.length > ROWS && !st.q) tb.append(h('tr.more-row', h('td', { colspan: 5 }, h('button.more', { onclick: () => { st.allRows = !st.allRows; draw(); } }, st.allRows ? 'Show fewer' : `Show ${active.length - limit} more active variable${active.length - limit === 1 ? '' : 's'}`))));
     if (!active.length) tb.append(h('tr', h('td.empty-cell', { colspan: 5 }, st.q ? 'No active variable matches.' : `Nothing submitted in the last ${label}.`)));
     if (quiet.length) {
-      tb.append(h('tr.grp', h('td', { colspan: 5 }, h('b', 'Quiet'), h('span.muted', st.win ? ` · no data in the last ${label}` : ' · never submitted'))));
-      quiet.forEach((r) => { tb.append(row(r)); if (st.open === r.v.variable && r.ts) tb.append(h('tr.chart-row', h('td', { colspan: 5 }, seriesChart(id, r.v, r.ts)))); });
+      const showQ = st.showQuiet || !!st.q || quiet.some((r) => r.v.variable === st.open);
+      tb.append(h('tr.grp.quiet-head', h('td', { colspan: 5 }, h('button.fold-inline', { 'aria-expanded': String(showQ), onclick: () => { st.showQuiet = !showQ; draw(); } },
+        h('span.fold-chev', icon('chevron')), h('b', `Quiet · ${quiet.length}`), h('span.muted', st.win ? ` no data in the last ${label}` : ' never submitted')))));
+      if (showQ) quiet.forEach((r) => { tb.append(row(r)); if (st.open === r.v.variable && r.ts) tb.append(h('tr.chart-row', h('td', { colspan: 5 }, seriesChart(id, r.v, r.ts)))); });
     }
     t.append(tb); tableBox.append(t);
   }
@@ -1483,13 +1510,16 @@ function commandsPanel(nodeId) {
   const sendFields = [
     nodeId ? null : { k: 'nodeId', label: 'nodeId', req: true, from: 'nodeId' },
     { k: 'command', req: true, ph: 'e.g. reboot' }, { k: 'type', t: 'sel', opts: ['string', 'binary'], def: 'string' },
-    { k: 'expiry', t: 'num', cap: 'seconds', ph: '604800 (7 days)' }, { k: 'data', t: 'area', req: true, ph: 'Payload. Binary is base64-encoded for you.' },
+    { k: 'expiry', label: 'expires in', t: 'num', cap: 'hours', ph: '168 (7 days)' }, { k: 'data', t: 'area', req: true, ph: 'Payload. Binary is base64-encoded for you.' },
   ].filter(Boolean);
   const fid = nodeId ? `cmdsend-${nodeId}` : 'cmdsend';
   box.append(listBox, h('div.newkey', h('h4', 'Send command'), fieldMap(fid, sendFields),
     h('div.actions', h('button.btn.primary', { onclick: async () => {
       const v = vals(fid);
-      const body = prune({ nodeId: nodeId || v.nodeId, command: v.command, data: v.type === 'binary' ? encodeVsValue(v.data || '', 'binary') : v.data || '', type: v.type || 'string', expiry: num(v.expiry) });
+      // Anedya wants expiry as an absolute Unix time in milliseconds (the docs say seconds-from-now; the API rejects that).
+      const hours = num(v.expiry) || 168;
+      const body = { nodeId: (nodeId || v.nodeId || '').trim(), command: (v.command || '').trim(), data: v.type === 'binary' ? encodeVsValue(v.data || '', 'binary') : v.data || '', type: v.type || 'string', expiry: Date.now() + Math.round(hours * 36e5) };
+      if (!body.nodeId || !body.command) { toast('Node and command are required'); return; }
       const e = await api('/v1/commands/send', body, { section: nodeId ? 'nodes' : 'commands' });
       toast(e.ok ? 'Command queued' : errText(e)); if (e.ok) load();
     } }, icon('send'), 'Send command'), h('button.btn', { onclick: load }, icon('sync'), 'Refresh list'))));

@@ -66,6 +66,7 @@ These were checked against the live API:
 - `health/status` only returns nodes that have sent a heartbeat. Missing nodes are shown as never seen.
 - `data/getData` accepts up to 50 nodes per call and caps at 5000 points.
 - The global ValueStore namespace ID is the project ID. The device-side scan only returns the node's own keys.
+- `commands/send` wants `expiry` as an absolute Unix time in **milliseconds**. Leaving it out or sending seconds-from-now fails with `cmd::invalidexpiry`. The app asks for hours and converts.
 - `logs/getLogs` takes milliseconds, as documented.
 
 ## Where things are stored
