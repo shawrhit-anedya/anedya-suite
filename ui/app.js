@@ -141,7 +141,7 @@ function vals(opId) { const p = prof().id; S.values[p] ||= {}; return (S.values[
 
 async function call(target, path, body, meta = {}) {
   const p = prof();
-  const secret = target === 'device' ? p.connKey : p.apiKey;
+  const secret = meta.secret || (target === 'device' ? p.connKey : p.apiKey);
   const entry = { id: uid(), at: new Date(), target, path, section: meta.section || S.page, label: meta.label || path, res: null, json: null, ok: false };
   if (!secret) {
     const what = target === 'device' ? 'connection key' : 'API key';
@@ -413,7 +413,7 @@ function rangeToggle(list, idx, last, on, set, keyOf) {
 const PAGES = {};
 const RAIL = [
   { group: 'Command centre', items: [['dash', 'Overview'], ['nodes', 'Nodes'], ['vs-global', 'Global ValueStore'], ['vs-node', 'Node ValueStore'], ['commands', 'Commands'], ['ota', 'OTA & assets'], ['variables', 'Variables']] },
-  { group: 'Device bench', items: [['d-bind', 'Bind device'], ['d-data', 'Submit data'], ['d-logs', 'Logs & events'], ['d-hb', 'Heartbeat'], ['d-ota', 'OTA client'], ['d-cmd', 'Command client'], ['d-vs', 'ValueStore client'], ['d-sim', 'Telemetry loop']] },
+  { group: 'Device bench', items: [['d-bind', 'Bind device'], ['d-data', 'Submit data'], ['d-logs', 'Logs & events'], ['d-hb', 'Heartbeat'], ['d-ota', 'OTA client'], ['d-cmd', 'Command client'], ['d-vs', 'ValueStore client'], ['d-sim', 'Telemetry loop'], ['d-test', 'HTTP test suite']] },
   { group: 'Reference', items: [['explorer', 'Platform API'], ['raw', 'Raw request'], ['profiles', 'Profiles & keys']] },
 ];
 const PAGE_GROUP = {}; RAIL.forEach((g) => g.items.forEach(([id]) => PAGE_GROUP[id] = g.group));
@@ -432,6 +432,7 @@ function renderRail() {
       const errs = calls.filter((e) => !e.ok).length;
       const on = S.page === id || (S.page === 'node' && id === 'nodes');
       const right = id === 'd-sim' && SIM.timer ? h('span.live', 'running')
+        : id === 'd-test' && TS.running ? h('span.live', 'running')
         : id === 'nodes' && nodeCache().list.length ? h('span.c', nodeCache().list.length)
         : calls.length ? h('span.c', { class: errs ? 'err' : '' }, errs ? `${errs}/${calls.length}` : calls.length) : h('span');
       rail.append(h('a', { href: '#', class: on ? 'on' : '', onclick: (e) => { e.preventDefault(); go(id); } }, h('span.n', `${gi + 1}.${ii + 1}`), title, right));
@@ -447,7 +448,7 @@ const REDUCED = matchMedia('(prefers-reduced-motion: reduce)');
 function renderPage() {
   const page = clear($('#page'));
   const fn = PAGES[S.page] || PAGES.dash;
-  page.classList.toggle('wide', ['dash', 'nodes', 'node', 'vs-global', 'vs-node', 'commands', 'ota', 'variables'].includes(S.page));
+  page.classList.toggle('wide', ['dash', 'nodes', 'node', 'vs-global', 'vs-node', 'commands', 'ota', 'variables', 'd-test'].includes(S.page));
   const key = `${S.page}:${S.pageArg || ''}`;
   const fresh = key !== lastRendered; lastRendered = key;
   add(page, [fn(S.pageArg)]);
@@ -1880,6 +1881,213 @@ PAGES['d-sim'] = () => {
 };
 function devicePageWho() { const p = prof(); const who = nodeById(p.nodeId); return h('p.bench-who', p.connKey ? ['Acting as ', h('b', who ? who.node_name : short(p.nodeId) || 'this connection key'), ` on ${devHost()}`] : h('span.nomatch', 'No connection key in this profile.')); }
 
+/* ================================================================ HTTP submission test suite */
+
+const SUITE_GROUPS = [
+  ['auth', 'Authentication', true],
+  ['data', 'Submit data', true],
+  ['round', 'Round trip', true],
+  ['logs', 'Logs & events', true],
+  ['valid', 'Input validation', true],
+  ['perf', 'Latency', true],
+  ['edge', 'Timestamp edge cases', false],
+];
+const TS = { running: false, stop: false, results: [], startedAt: 0, endedAt: 0, done: 0, total: 0 };
+const BAD_KEY = 'anedya-suite-wrong-connection-key';
+const pct = (arr, p) => { if (!arr.length) return 0; const s = arr.slice().sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))]; };
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function suiteTests(cfg) {
+  const fv = cfg.floatVar, sv = cfg.strVar, gv = cfg.geoVar;
+  const pt = (value, ts = Date.now(), variable = fv) => ({ variable, value, timestamp: ts });
+  const val = () => +(Math.random() * 100).toFixed(3);
+  const T = [];
+  const simple = (g, name, expect, path, body, opts = {}) => T.push({ g, name, expect, path, body, ...opts });
+
+  simple('auth', 'Heartbeat with the profile connection key', 'accept', '/v1/heartbeat', () => ({}));
+  simple('auth', 'Wrong connection key is refused', 'reject', '/v1/heartbeat', () => ({}), { secret: BAD_KEY });
+  simple('auth', 'Submit data with a wrong key is refused', 'reject', '/v1/submitData', () => ({ data: [pt(val())] }), { secret: BAD_KEY });
+
+  simple('data', 'One float point, timestamp in ms', 'accept', '/v1/submitData', () => ({ data: [pt(val())] }));
+  simple('data', 'Timestamp 0 (server assigns the time)', 'probe', '/v1/submitData', () => ({ data: [pt(val(), 0)] }));
+  simple('data', 'Batch of 10 points, one variable', 'accept', '/v1/submitData', () => { const n = Date.now(); return { data: Array.from({ length: 10 }, (_, i) => pt(val(), n - (10 - i) * 1000)) }; });
+  simple('data', 'Batch of 100 points', 'probe', '/v1/submitData', () => { const n = Date.now(); return { data: Array.from({ length: 100 }, (_, i) => pt(val(), n - (100 - i) * 500)) }; });
+  simple('data', 'String value', 'accept', '/v1/submitData', () => ({ data: [pt('anedya-suite test', Date.now(), sv)] }), { needs: sv ? null : 'Set a string variable to run this' });
+  simple('data', 'Geo value', 'accept', '/v1/submitData', () => ({ data: [pt({ lat: 28.6139, long: 77.209 }, Date.now(), gv)] }), { needs: gv ? null : 'Set a geo variable to run this' });
+  simple('data', 'Several variables in one request', 'accept', '/v1/submitData', () => ({ data: [pt(val()), sv ? pt('mixed', Date.now(), sv) : pt({ lat: 12.97, long: 77.59 }, Date.now(), gv)] }), { needs: sv || gv ? null : 'Set a string or geo variable to run this' });
+
+  T.push({ g: 'round', name: 'Submitted point readable through data/latest', expect: 'accept', platform: true, run: async (ctx) => {
+    const marker = +(9000 + Math.random() * 999).toFixed(3);
+    const e = await ctx.dev('/v1/submitData', { data: [pt(marker)] });
+    if (!e.ok) return { status: 'fail', e, note: `Submit failed: ${errText(e)}` };
+    for (let i = 0; i < 8 && !TS.stop; i++) {
+      await pause(1500);
+      const r = await ctx.api('/v1/data/latest', { nodes: [ctx.nodeId], variable: fv });
+      if (!r.ok) return { status: 'fail', e: r, note: `data/latest failed: ${errText(r)}` };
+      const d = r.json.data; const p = Array.isArray(d) ? d.find((x) => x.node === ctx.nodeId) : d && d[ctx.nodeId];
+      if (p && Number(p.value) === marker) return { status: 'pass', e: r, ms: Date.now() - ctx.t0, note: `Value ${marker} visible after ${((Date.now() - ctx.t0) / 1000).toFixed(1)} s` };
+      ctx.last = p;
+    }
+    return { status: 'fail', note: `Value ${marker} not visible after 12 s. Latest is ${ctx.last ? ctx.last.value : 'empty'} (another sender or a future timestamp can mask it).` };
+  } });
+  T.push({ g: 'round', name: 'Submitted log readable through logs/getLogs', expect: 'accept', platform: true, run: async (ctx) => {
+    const marker = `anedya-suite round trip ${Math.random().toString(36).slice(2, 10)}`;
+    // Timestamped 20 s back so it falls inside a query window that ends 10 s back.
+    const e = await ctx.dev('/v1/logs/submitLogs', { data: [{ log: marker, timestamp: Date.now() - 20e3 }] });
+    if (!e.ok) return { status: 'fail', e, note: `Submit failed: ${errText(e)}` };
+    for (let i = 0; i < 8 && !TS.stop; i++) {
+      await pause(1500);
+      const r = await ctx.api('/v1/logs/getLogs', { nodeid: ctx.nodeId, from: Date.now() - 600e3, to: safeNow(), order: 'desc', limit: 200 });
+      if (!r.ok) return { status: 'fail', e: r, note: `getLogs failed: ${errText(r)}` };
+      if ((r.json.data || []).some((l) => String(l.log).includes(marker))) return { status: 'pass', e: r, ms: Date.now() - ctx.t0, note: `Log visible after ${((Date.now() - ctx.t0) / 1000).toFixed(1)} s` };
+    }
+    return { status: 'fail', note: 'Log line not visible after 12 s.' };
+  } });
+  T.push({ g: 'round', name: 'Heartbeat marks the node online', expect: 'accept', platform: true, run: async (ctx) => {
+    const e = await ctx.dev('/v1/heartbeat', {});
+    if (!e.ok) return { status: 'fail', e, note: `Heartbeat failed: ${errText(e)}` };
+    await pause(1500);
+    const r = await ctx.api('/v1/health/status', { nodes: [ctx.nodeId], lastContactThreshold: 300 });
+    if (!r.ok) return { status: 'fail', e: r, note: `health/status failed: ${errText(r)}` };
+    const v = (r.json.data || {})[ctx.nodeId];
+    const online = v && (typeof v === 'boolean' ? v : v.online);
+    return { status: online ? 'pass' : 'fail', e: r, note: online ? 'Node reports online' : 'Node not reported online' };
+  } });
+
+  simple('logs', 'One log line', 'accept', '/v1/logs/submitLogs', () => ({ data: [{ log: 'anedya-suite: single log line', timestamp: Date.now() }] }));
+  simple('logs', 'Batch of 20 log lines', 'accept', '/v1/logs/submitLogs', () => { const n = Date.now(); return { data: Array.from({ length: 20 }, (_, i) => ({ log: `anedya-suite: batch line ${i + 1}/20`, timestamp: n - (20 - i) * 100 })) }; });
+  simple('logs', 'Log line of 2 KB', 'probe', '/v1/logs/submitLogs', () => ({ data: [{ log: 'anedya-suite: long line '.padEnd(2048, 'x'), timestamp: Date.now() }] }));
+  simple('logs', 'Event with key/value data', 'probe', '/v1/events/submit', () => ({ eventType: 'suite_test', timestamp: Date.now(), data: { source: 'anedya-suite', run: String(TS.startedAt) } }));
+
+  simple('valid', 'Unknown variable is refused', 'reject', '/v1/submitData', () => ({ data: [pt(1, Date.now(), 'anedya_suite_no_such_variable')] }));
+  simple('valid', 'Text where a float is expected is refused', 'reject', '/v1/submitData', () => ({ data: [pt('not a number')] }));
+  simple('valid', 'Point without a value is refused', 'reject', '/v1/submitData', () => ({ data: [{ variable: fv, timestamp: Date.now() }] }));
+  simple('valid', 'Empty data array', 'probe', '/v1/submitData', () => ({ data: [] }));
+  simple('valid', 'Body without a data field is refused', 'reject', '/v1/submitData', () => ({}));
+
+  T.push({ g: 'perf', name: `Latency over ${cfg.n} sequential submits`, expect: 'accept', run: async (ctx) => {
+    const ms = []; let bad = 0; let last;
+    for (let i = 0; i < cfg.n && !TS.stop; i++) { last = await ctx.dev('/v1/submitData', { data: [pt(val())] }); last.ok ? ms.push(last.res.elapsedMs) : bad++; }
+    const note = ms.length ? `min ${Math.min(...ms)} · p50 ${pct(ms, 50)} · p95 ${pct(ms, 95)} · max ${Math.max(...ms)} ms` : 'No request accepted';
+    return { status: bad ? 'fail' : 'pass', e: last, ms: pct(ms, 50), note: bad ? `${bad} of ${cfg.n} refused. ${note}` : note };
+  } });
+  T.push({ g: 'perf', name: '5 submits in parallel', expect: 'accept', run: async (ctx) => {
+    const t = Date.now();
+    const es = await Promise.all(Array.from({ length: 5 }, (_, i) => ctx.dev('/v1/submitData', { data: [pt(val(), Date.now() - i)] })));
+    const bad = es.filter((e) => !e.ok);
+    return { status: bad.length ? 'fail' : 'pass', e: bad[0] || es[0], ms: Date.now() - t, note: bad.length ? `${bad.length} of 5 refused: ${errText(bad[0])}` : `All accepted in ${Date.now() - t} ms wall time` };
+  } });
+
+  simple('edge', 'Timestamp in seconds instead of ms', 'probe', '/v1/submitData', () => ({ data: [pt(val(), Math.floor(Date.now() / 1000))] }));
+  simple('edge', 'Timestamp 1 hour in the future', 'probe', '/v1/submitData', () => ({ data: [pt(val(), Date.now() + 36e5)] }));
+  simple('edge', 'Timestamp 30 days old', 'probe', '/v1/submitData', () => ({ data: [pt(val(), Date.now() - 30 * 864e5)] }));
+  simple('edge', 'Timestamp 1 year old', 'probe', '/v1/submitData', () => ({ data: [pt(val(), Date.now() - 365 * 864e5)] }));
+
+  return T;
+}
+
+async function runSuite() {
+  const v = vals('d.test'); const p = prof();
+  const cfg = { floatVar: (v.floatVar || '').trim(), strVar: (v.strVar || '').trim(), geoVar: (v.geoVar || '').trim(), n: Math.min(100, Math.max(1, Number(v.n) || 10)) };
+  if (!p.connKey) { toast('Set a connection key first'); return; }
+  if (!cfg.floatVar) { toast('Pick a float variable to test with'); return; }
+  const groups = v.groups || {};
+  const tests = suiteTests(cfg).filter((t) => groups[t.g]);
+  if (!tests.length) { toast('Turn on at least one group'); return; }
+  Object.assign(TS, { running: true, stop: false, results: tests.map((t) => ({ t, status: 'queued' })), startedAt: Date.now(), endedAt: 0, done: 0, total: tests.length });
+  drawSuite(); renderRail();
+  for (const r of TS.results) {
+    if (TS.stop) { r.status = 'skip'; r.note = 'Stopped'; continue; }
+    const t = r.t;
+    r.status = 'running'; drawSuite();
+    const ctx = { t0: Date.now(), nodeId: p.nodeId,
+      dev: (path, body) => call('device', path, body, { section: 'd-test', label: t.name }),
+      api: (path, body) => call('platform', path, body, { section: 'd-test', label: t.name }) };
+    try {
+      if (t.needs) Object.assign(r, { status: 'skip', note: t.needs });
+      else if (t.platform && !(p.apiKey && p.nodeId)) Object.assign(r, { status: 'skip', note: 'Needs an API key and node ID in the profile' });
+      else if (t.run) Object.assign(r, await t.run(ctx));
+      else {
+        const e = await call('device', t.path, t.body(), { section: 'd-test', label: t.name, secret: t.secret });
+        const reason = errText(e);
+        r.e = e; r.ms = e.res && e.res.elapsedMs;
+        if (t.expect === 'probe') Object.assign(r, { status: 'info', note: e.ok ? 'Accepted' : `Refused: ${reason}` });
+        else if (t.expect === 'accept') Object.assign(r, { status: e.ok ? 'pass' : 'fail', note: e.ok ? 'Accepted' : reason });
+        else Object.assign(r, { status: !e.ok && e.res.status ? 'pass' : 'fail', note: e.ok ? 'Accepted, but should have been refused' : reason });
+      }
+    } catch (err) { Object.assign(r, { status: 'fail', note: String(err.message || err) }); }
+    if (r.e && r.ms == null) r.ms = r.e.res && r.e.res.elapsedMs;
+    TS.done++; drawSuite();
+  }
+  TS.running = false; TS.endedAt = Date.now();
+  drawSuite(); renderRail();
+  const c = suiteCounts(); toast(`Suite finished: ${c.pass} passed, ${c.fail} failed`);
+}
+function suiteCounts() { const c = { pass: 0, fail: 0, info: 0, skip: 0 }; for (const r of TS.results) if (c[r.status] != null) c[r.status]++; return c; }
+const SUITE_LABEL = { pass: 'Pass', fail: 'Fail', info: 'Info', skip: 'Skipped', queued: 'Queued', running: 'Running' };
+const EXPECT_LABEL = { accept: 'Accepted', reject: 'Refused', probe: 'Observe' };
+function suiteReport() {
+  const p = prof(); const c = suiteCounts();
+  const lines = [`# Anedya HTTP submission test`, '', `Host: ${devHost()}  `, `Node: ${p.nodeId || 'unknown'}  `, `Run: ${new Date(TS.startedAt).toISOString()}  `, `Result: ${c.pass} pass, ${c.fail} fail, ${c.info} info, ${c.skip} skipped`, '',
+    '| # | Group | Test | Expected | Result | HTTP | ms | Detail |', '|---|---|---|---|---|---|---|---|'];
+  TS.results.forEach((r, i) => lines.push(`| ${i + 1} | ${SUITE_GROUPS.find((g) => g[0] === r.t.g)[1]} | ${r.t.name} | ${EXPECT_LABEL[r.t.expect]} | ${SUITE_LABEL[r.status]} | ${r.e && r.e.res ? r.e.res.status || 'ERR' : ''} | ${r.ms ?? ''} | ${String(r.note || '').replace(/\|/g, '\\|')} |`));
+  return lines.join('\n');
+}
+function showInLog(e) { if (!e) return; selectedLog = e.id; if (!S.logOpen) { S.logOpen = true; applyLog(); renderHead(); saveState(); } renderLog(); }
+function drawSuite() {
+  const box = $('#suiteBox'); if (!box) return; clear(box);
+  if (!TS.results.length) { box.append(h('p.empty-note', 'No run yet. Pick a variable, choose the groups and press Run suite.')); return; }
+  const c = suiteCounts();
+  const elapsed = ((TS.endedAt || Date.now()) - TS.startedAt) / 1000;
+  box.append(h('div.suite-sum',
+    h('div.ss', h('div.k', 'Passed'), h('div.v.good', c.pass)),
+    h('div.ss', h('div.k', 'Failed'), h('div.v', { class: c.fail ? 'bad' : '' }, c.fail)),
+    h('div.ss', h('div.k', 'Observed'), h('div.v', c.info)),
+    h('div.ss', h('div.k', 'Skipped'), h('div.v.dim', c.skip)),
+    h('div.ss', h('div.k', TS.running ? 'Progress' : 'Took'), h('div.v', TS.running ? `${TS.done}/${TS.total}` : `${elapsed.toFixed(1)} s`))),
+    h('div.suite-bar', h('i', { style: `width:${(TS.done / TS.total) * 100}%` })));
+  const tb = h('tbody');
+  let lastG = null;
+  TS.results.forEach((r, i) => {
+    if (r.t.g !== lastG) { lastG = r.t.g; tb.append(h('tr.grp', h('td', { colspan: 6 }, SUITE_GROUPS.find((g) => g[0] === r.t.g)[1]))); }
+    tb.append(h('tr', { class: (r.e ? 'click ' : '') + `st-${r.status}`, title: r.e ? 'Show this request in the call log' : '', onclick: () => showInLog(r.e) },
+      h('td.n', i + 1),
+      h('td.nm', r.t.name),
+      h('td.ex', EXPECT_LABEL[r.t.expect]),
+      h('td', h('span.res', { class: r.status }, SUITE_LABEL[r.status])),
+      h('td.mono', r.e && r.e.res ? `${r.e.res.status || 'ERR'}${r.ms != null ? ` · ${r.ms} ms` : ''}` : r.ms != null ? `${r.ms} ms` : ''),
+      h('td.det', r.note || '')));
+  });
+  box.append(h('table.stab', h('thead', h('tr', h('th', '#'), h('th', 'Test'), h('th', 'Expected'), h('th', 'Result'), h('th', 'HTTP'), h('th', 'Detail'))), tb));
+  if (!TS.running) box.append(h('div.actions', h('button.btn.sm', { onclick: () => copy(suiteReport(), 'Report copied as Markdown') }, icon('copy'), 'Copy report'),
+    h('button.btn.sm', { onclick: () => copy(JSON.stringify(TS.results.map((r) => ({ group: r.t.g, test: r.t.name, expected: r.t.expect, result: r.status, http: r.e && r.e.res ? r.e.res.status : null, ms: r.ms ?? null, detail: r.note || '', request: r.e && r.e.res ? r.e.res.requestBody : null, response: r.e && r.e.res ? r.e.res.responseBody : null })), null, 2), 'Results copied as JSON') }, icon('copy'), 'Copy JSON')));
+}
+PAGES['d-test'] = () => {
+  const v = vals('d.test');
+  v.groups ||= Object.fromEntries(SUITE_GROUPS.map(([k, , on]) => [k, on]));
+  v.n ??= '10';
+  const known = VARS[prof().id] || [];
+  if (!v.floatVar && known.length) { v.floatVar = (known.find((x) => /float|number/i.test(x.type)) || {}).variable || ''; v.strVar ??= (known.find((x) => /string/i.test(x.type)) || {}).variable || ''; v.geoVar ??= (known.find((x) => /geo/i.test(x.type)) || {}).variable || ''; }
+  if (!known.length && prof().apiKey) getVariables().then(() => { if (S.page === 'd-test' && !v.floatVar) renderPage(); }).catch(() => {});
+  const dl = h('datalist#suiteVars', known.map((x) => h('option', { value: x.variable }, `${x.name || x.variable} (${x.type})`)));
+  const groups = h('div.suite-groups', SUITE_GROUPS.map(([k, label]) => h('label.check', h('input', { type: 'checkbox', checked: !!v.groups[k], onchange: (e) => { v.groups[k] = e.target.checked; saveState(); renderPage(); } }), label)));
+  const fm = fieldMap('d.test', [
+    { k: 'floatVar', label: 'float variable', req: true, ph: 'temperature', hint: 'Every data test writes to this variable' },
+    { k: 'strVar', label: 'string variable', ph: 'optional' },
+    { k: 'geoVar', label: 'geo variable', ph: 'optional' },
+    { k: 'n', label: 'latency samples', t: 'num', cap: 'requests' }]);
+  for (const inp of fm.querySelectorAll('input[type=text]')) if (!inp.inputMode) inp.setAttribute('list', 'suiteVars');
+  const run = h('button.btn.primary', { onclick: () => { if (TS.running) { TS.stop = true; run.disabled = true; return; } runSuite().then(() => { if (S.page === 'd-test') renderPage(); }); renderPage(); } }, icon(TS.running ? 'stop' : 'play'), TS.running ? 'Stop' : 'Run suite');
+  const el = h('div', ...pageHead('d-test', 'HTTP test suite', 'Runs the device HTTP API through a fixed set of checks: authentication, data, logs and events, malformed input, round trip through the platform API, and latency. Each request lands in the call log; click a result to see its exact bytes.'),
+    devicePageWho(),
+    h('p.suite-warn', 'The suite writes real points and logs to this node. Run it against a test node, not one whose data matters. Timestamp edge cases are off by default because a future timestamp hides newer values in data/latest for an hour.'),
+    dl, fm, h('div.suite-opts', h('span.k', 'Groups'), groups),
+    h('div.actions', run, TS.running ? h('span.muted', 'Running…') : null),
+    h('div#suiteBox'));
+  setTimeout(drawSuite, 0);
+  return el;
+};
+
 /* ================================================================ platform API explorer (generated from the OpenAPI reference) */
 
 let explorerQuery = '';
@@ -2058,6 +2266,7 @@ const Mock = {
         const old = body.variable === 'battery_mv';
         const out = {}; body.nodes.forEach((id, i) => { const nn = n0.find((x) => x.nodeid === id); if (old && i < 3) out[id] = { timestamp: Math.floor(Date.now() / 1000) - 40 * 86400, value: 3700 }; else if (cov && nn && nn._online && i % cov === 0) out[id] = { timestamp: Math.floor(Date.now() / 1000) - ((i * 977) % 7200), value: 22.5 }; }); return ok({ data: out }); }
       {
+        const sub = this.sub.data[body.variable]; if (sub) return ok({ data: [{ node: body.nodes[0], value: sub.value, timestamp: sub.timestamp }], count: 1 });
         const age = { temperature: 42e3, humidity: 9e5, pv_power: 3 * 864e5 }[body.variable];
         return age == null ? ok({ data: [], count: 0 }) : ok({ data: [{ node: body.nodes[0], value: +(20 + Math.random() * 10).toFixed(2), timestamp: Date.now() - age }], count: 1 });
       }
@@ -2081,7 +2290,7 @@ const Mock = {
       }
       case '/v1/valuestore/getValue': return ok({ namespace: body.namespace, key: body.key, value: body.key === 'report_interval' ? 30 : body.key === 'last_boot_reason' ? 'POWERON_RESET' : 'pool.ntp.org', type: 'string', modified: Date.now() - 3.6e6 });
       case '/v1/commands/list': return ok({ totalCount: 14, data: [{ commandId: 'c1', nodeId: body.filter.nodeId || n0[0].nodeid, command: 'reboot', status: 'success', issuedAt: Date.now() - 7.2e6, data: '' }, { commandId: 'c2', nodeId: body.filter.nodeId || n0[3].nodeid, command: 'set_interval', status: 'pending', issuedAt: Date.now() - 6e5, data: '30' }], count: 2 });
-      case '/v1/logs/getLogs': return ok({ data: ['I (312) gw: modem ready, RSSI -71', 'I (1840) anedya: bound, time synced', 'W (60210) modbus: slave 3 timeout, retrying', 'I (60450) anedya: submitData 12 points ok'].map((log, i) => ({ log, timestamp: Date.now() - (4 - i) * 61000 })), count: 4 });
+      case '/v1/logs/getLogs': return ok({ data: [...this.sub.logs.map((l) => ({ log: l.log, timestamp: l.timestamp })), ...['I (312) gw: modem ready, RSSI -71', 'I (1840) anedya: bound, time synced', 'W (60210) modbus: slave 3 timeout, retrying', 'I (60450) anedya: submitData 12 points ok'].map((log, i) => ({ log, timestamp: Date.now() - (4 - i) * 61000 }))], count: 4 });
       case '/v1/node/child/list': return ok({ data: [], count: 0 });
       case '/v1/health/stats': { const out = []; const s0 = Math.floor(Date.now() / 1000) - 13 * 86400; for (let i = 0; i < 14; i++) out.push({ timestamp: s0 + i * 86400, hbCount: Math.round(1200 + 700 * Math.sin(i / 2) + (body.node.charCodeAt(0) % 7) * 60) }); return ok({ data: out }); }
       case '/v1/assets/list': return ok({ data: [], totalcount: 27, totalstorage: 23475824 });
@@ -2089,13 +2298,32 @@ const Mock = {
       default: return ok({});
     }
   },
+  // Preview-only device API: plausible accept/refuse behaviour so the test suite has something to show.
+  sub: { data: {}, logs: [] },
+  device(path, body, secret) {
+    const no = (code, msg) => [400, { success: false, error: msg, reasonCode: code }];
+    if (/wrong/.test(secret)) return [401, { success: false, error: 'invalid connection key', reasonCode: 'auth::invalidkey' }];
+    const known = ['temperature', 'humidity', 'pv_power', 'location', 'pm25', 'co2', 'rssi', 'grid_voltage', 'door_open', 'status_text'];
+    if (path === '/v1/submitData') {
+      if (!Array.isArray(body.data)) return no('data::invalidbody', 'data is required');
+      if (body.data.length > 50) return no('data::toomanypoints', 'too many data points');
+      for (const d of body.data) {
+        if (!known.includes(d.variable)) return no('data::invalidvariable', `variable ${d.variable} not found`);
+        if (d.value === undefined) return no('data::invalidvalue', 'value missing');
+        if (d.variable !== 'status_text' && d.variable !== 'location' && typeof d.value !== 'number') return no('data::invalidtype', 'value type mismatch');
+        this.sub.data[d.variable] = d;
+      }
+    }
+    if (path === '/v1/logs/submitLogs') { for (const l of body.data || []) { if (String(l.log).length > 1024) return no('logs::toolong', 'log too long'); this.sub.logs.push(l); } }
+    return [200, { success: true, error: '', reasonCode: '' }];
+  },
   async invoke(cmd, args) {
     await new Promise((r) => setTimeout(r, 120 + Math.random() * 200));
     if (cmd === 'load_store') { try { return JSON.parse(localStorage.getItem('as-' + args.name)); } catch { return null; } }
     if (cmd === 'save_store') { try { localStorage.setItem('as-' + args.name, JSON.stringify(args.value)); } catch {} return 'localStorage'; }
     if (cmd === 'anedya_call') {
-      const r = args.req; const resp = this.respond(r.path, r.body);
-      return { method: 'POST', url: `https://${r.host}${r.path}`, requestHeaders: [['Content-Type', 'application/json'], ['Authorization', r.target === 'device' ? r.secret : 'Bearer ' + r.secret]], requestBody: JSON.stringify(r.body), status: 200, statusText: 'OK', elapsedMs: 90 + Math.floor(Math.random() * 120), responseHeaders: [], responseBody: JSON.stringify(resp), error: '' };
+      const r = args.req; const [status, resp] = r.target === 'device' ? this.device(r.path, r.body || {}, r.secret) : [200, this.respond(r.path, r.body)];
+      return { method: 'POST', url: `https://${r.host}${r.path}`, requestHeaders: [['Content-Type', 'application/json'], ['Authorization', r.target === 'device' ? r.secret : 'Bearer ' + r.secret]], requestBody: JSON.stringify(r.body), status, statusText: status === 200 ? 'OK' : 'Error', elapsedMs: 90 + Math.floor(Math.random() * 120), responseHeaders: [], responseBody: JSON.stringify(resp), error: '' };
     }
     throw new Error('preview: ' + cmd);
   },

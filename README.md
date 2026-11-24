@@ -18,6 +18,7 @@ A local desktop app for embedded engineers working with Anedya. It acts as a dev
 - Command client: next, list, update status.
 - ValueStore client: set, get, scan, delete.
 - Telemetry loop: sends sine/random/ramp/constant signals on an interval, with heartbeats. It keeps running while you use other pages.
+- HTTP test suite: runs the device HTTP API through about 30 checks in groups: authentication (right and wrong key), submit data (float, string, geo, batches, timestamp 0), round trip (the submitted point, log and heartbeat are read back through the platform API), logs and events, input validation (unknown variable, wrong type, missing fields), latency (min, p50, p95 and max over N submits, plus parallel submits) and, off by default, timestamp edge cases. Each result opens its request in the call log, and the report copies as Markdown or JSON. It writes real data, so point it at a test node.
 
 **Reference**
 - **Platform API:** all 45 endpoints from the Anedya Platform API reference, with forms built from the published schemas.
