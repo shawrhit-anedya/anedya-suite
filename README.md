@@ -67,7 +67,7 @@ These were checked against the live API:
 - `data/getData` accepts up to 50 nodes per call and caps at 5000 points.
 - The global ValueStore namespace ID is the project ID. The device-side scan only returns the node's own keys.
 - `commands/send` wants `expiry` as an absolute Unix time in **milliseconds**. Leaving it out or sending seconds-from-now fails with `cmd::invalidexpiry`. The app asks for hours and converts.
-- `logs/getLogs` takes milliseconds, as documented.
+- `logs/getLogs` takes milliseconds, as documented, but rejects a `to` time even slightly ahead of the server clock (`logs::invalidtimerange`). The app ends every time range 10 seconds back.
 
 ## Where things are stored
 

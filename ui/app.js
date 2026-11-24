@@ -99,6 +99,9 @@ function fmtTime(v) {
   const pad = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
+// Anedya rejects a `to` time that is even slightly ahead of its own clock
+// (logs::invalidtimerange), so time-range queries end a few seconds back.
+const safeNow = () => Date.now() - 10e3;
 function ago(v) {
   const ms = toMs(v); if (ms == null) return '';
   let s = Math.round((Date.now() - ms) / 1000);
@@ -286,8 +289,8 @@ function fieldMap(opId, fields, onChange) {
       const inp = h('input', { type: f.t === 'num' || f.t === 'ts' ? 'text' : f.t === 'secret' ? 'password' : 'text', inputmode: f.t === 'num' || f.t === 'ts' ? 'numeric' : null, spellcheck: 'false', autocomplete: 'off', placeholder: f.ph || '', value: val, oninput: (e) => set(e.target.value) });
       const wrap = h('div.inline', inp);
       if (f.t === 'ts') {
-        wrap.append(h('button.mini', { type: 'button', onclick: () => { inp.value = f.unit === 's' ? Math.floor(Date.now() / 1000) : Date.now(); set(inp.value); } }, 'now'));
-        if (f.back) for (const [lbl, sec] of f.back) wrap.append(h('button.mini', { type: 'button', title: `${lbl} ago`, onclick: () => { const t = Date.now() - sec * 1000; inp.value = f.unit === 's' ? Math.floor(t / 1000) : t; set(inp.value); } }, `-${lbl}`));
+        wrap.append(h('button.mini', { type: 'button', title: 'now, minus 10 s for server clock skew', onclick: () => { const t = safeNow(); inp.value = f.unit === 's' ? Math.floor(t / 1000) : t; set(inp.value); } }, 'now'));
+        if (f.back) for (const [lbl, sec] of f.back) wrap.append(h('button.mini', { type: 'button', title: `${lbl} ago`, onclick: () => { const t = safeNow() - sec * 1000; inp.value = f.unit === 's' ? Math.floor(t / 1000) : t; set(inp.value); } }, `-${lbl}`));
       }
       if (f.from) wrap.append(h('button.mini', { type: 'button', title: 'Reset to the value from the active profile', onclick: () => { inp.value = prof()[f.from] || ''; set(inp.value); } }, 'profile'));
       cell.append(wrap);
@@ -510,7 +513,7 @@ async function loadDash() {
     if (!c.list.length) { setDashNote('Loading the node list…'); await syncNodes(); }
     if (!c.list.length) return;
     setDashNote('Checking device health…'); await checkHealth();
-    const now = Date.now(), nowS = Math.floor(now / 1000);
+    const now = Date.now(), nowS = Math.floor(safeNow() / 1000);
     const d = { at: now, hb: [], vars: [], nodeLast: {}, points24: 0, pointsSeries: 0, pointsCapped: false, counts: {} };
 
     // daily heartbeats for the last 14 days, from nodes that have ever sent one
@@ -1121,7 +1124,7 @@ function seriesChart(nodeId, v, lastTs) {
 
   const fetchData = async (quiet) => {
     if (!quiet) { clear(plot).append(h('p.empty-note', 'Loading points…')); }
-    const to = st.anchor || Date.now(), from = to - st.range * 1000;
+    const to = Math.min(st.anchor || Infinity, safeNow()), from = to - st.range * 1000;
     const e = await api('/v1/data/getData', { variable: v.variable, nodes: [nodeId], from: Math.floor(from / 1000), to: Math.floor(to / 1000), limit: 5000, order: 'desc' }, { section: 'nodes', quiet: true });
     if (!e.ok) { clear(plot).append(h('div.errata', h('b', 'getData failed'), h('span', errText(e)))); return; }
     const d = e.json.data;
@@ -1534,7 +1537,7 @@ function logsPanel(nodeId) {
   const box = h('div'); const out = h('div');
   const load = async (sec) => {
     clear(out).append(h('p.empty-note', 'Loading logs…'));
-    const e = await api('/v1/logs/getLogs', { nodeid: nodeId, from: Date.now() - sec * 1000, to: Date.now(), order: 'desc', limit: 500 }, { section: 'nodes', quiet: true });
+    const e = await api('/v1/logs/getLogs', { nodeid: nodeId, from: safeNow() - sec * 1000, to: safeNow(), order: 'desc', limit: 500 }, { section: 'nodes', quiet: true });
     clear(out);
     if (!e.ok) { out.append(h('div.errata', h('b', 'Failed'), h('span', errText(e)))); return; }
     const d = e.json.data || [];
@@ -1590,7 +1593,7 @@ async function scanVarActivity(vars, progress) {
   varActRun = (async () => {
     const c = nodeCache(); if (!c.list.length) await syncNodes();
     const ids = c.list.map((n) => n.nodeid);
-    const now = Date.now(), nowS = Math.floor(now / 1000), CAP = 5000;
+    const now = Date.now(), nowS = Math.floor(safeNow() / 1000), CAP = 5000;
     const by = {}; for (const v of vars) by[v.variable] = { nodes: [], last: 0, n24: 0, n7: 0, p24: 0, p7: 0, capped: false };
     const jobs = []; for (const v of vars) for (let i = 0; i < ids.length; i += 50) jobs.push([v.variable, ids.slice(i, i + 50)]);
     let k = 0;
