@@ -989,6 +989,32 @@ async function getVariables(force) {
   return (VARS[pid] = all);
 }
 const VAR_WINDOWS = [['1 hour', 3600], ['24 hours', 86400], ['7 days', 604800], ['All', 0]];
+/* Auto refresh: a small interval picker that re-runs a panel's quiet reload.
+   It stops itself when the panel leaves the page and skips ticks while the
+   window is hidden or the previous reload is still running. The interval is
+   remembered per kind (logs, data), not per node. */
+function autoRefresh(kind, choices, root, tick) {
+  const mem = (S.autoRefresh ||= {});
+  let timer = null, busy = false;
+  const dot = h('span.ar-dot');
+  const sel = h('select', { 'aria-label': 'Auto refresh interval', onchange: (e) => { mem[kind] = Number(e.target.value); saveState(); arm(); } },
+    choices.map(([l, sec]) => h('option', { value: sec, selected: (mem[kind] || 0) === sec }, l)));
+  const el = h('label.ar', dot, h('span', 'Auto'), sel);
+  const arm = () => {
+    clearTimeout(timer); timer = null;
+    el.classList.toggle('on', !!mem[kind]);
+    if (!mem[kind]) return;
+    timer = setTimeout(async function run() {
+      if (!root.isConnected) return;
+      if (!busy && !document.hidden && root.getClientRects().length) { busy = true; el.classList.add('busy'); try { await tick(); } finally { busy = false; el.classList.remove('busy'); } }
+      if (root.isConnected && mem[kind]) timer = setTimeout(run, mem[kind] * 1000);
+    }, mem[kind] * 1000);
+  };
+  setTimeout(arm, 0);
+  return el;
+}
+const AR_LOGS = [['Off', 0], ['5 s', 5], ['10 s', 10], ['30 s', 30], ['1 min', 60]];
+const AR_DATA = [['Off', 0], ['10 s', 10], ['30 s', 30], ['1 min', 60], ['5 min', 300]];
 function latestPanel(id) {
   const box = h('div.varpanel');
   const st = (opUI['vars-' + id] ||= { win: 86400, q: '', rows: null, open: null, allCards: false, allRows: false, showQuiet: false });
@@ -997,19 +1023,32 @@ function latestPanel(id) {
   const q = h('input.filter', { type: 'search', placeholder: 'Find a variable on this node', value: st.q, oninput: (e) => { st.q = e.target.value.toLowerCase(); draw(); } });
   const winSeg = h('div.seg');
   const drawSeg = () => { clear(winSeg); for (const [l, s] of VAR_WINDOWS) winSeg.append(h('button', { 'aria-pressed': String(st.win === s), onclick: () => { st.win = s; drawSeg(); draw(); } }, l)); };
-  const load = async () => {
-    clear(tableBox).append(h('p.empty-note', 'Reading the latest point of every variable…'));
+  const upd = h('span.upd');
+  const load = async (quiet) => {
+    if (quiet !== true) clear(tableBox).append(h('p.empty-note', 'Reading the latest point of every variable…'));
     let vars;
-    try { vars = await getVariables(true); } catch (err) { clear(tableBox).append(h('div.errata', h('b', 'Failed'), h('span', String(err.message)))); return; }
-    st.rows = await pool(vars, 6, async (v) => {
+    try { vars = await getVariables(quiet !== true); } catch (err) { if (quiet !== true) clear(tableBox).append(h('div.errata', h('b', 'Failed'), h('span', String(err.message)))); else upd.textContent = `Refresh failed: ${err.message}`; return; }
+    const before = new Map((st.rows || []).map((r) => [r.v.variable, r.ts]));
+    const rows = await pool(vars, 6, async (v) => {
       const e = await api('/v1/data/latest', { nodes: [id], variable: v.variable }, { section: 'nodes', quiet: true });
       let point = null;
       if (e.ok) { const d = e.json.data; point = Array.isArray(d) ? d.find((x) => x.node === id) || null : d && d[id] || null; }
       return { v, point, ts: point ? toMs(point.timestamp) : null, err: e.ok ? null : errText(e) };
     });
-    st.rows.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+    if (!box.isConnected && quiet === true) return;
+    rows.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+    // Variables whose latest point moved since the last read flash once.
+    st.bumped = new Set(quiet === true ? rows.filter((r) => r.ts && before.has(r.v.variable) && r.ts !== before.get(r.v.variable)).map((r) => r.v.variable) : []);
+    st.rows = rows;
     st.loadedAt = Date.now();
+    upd.textContent = `Updated ${clock()}${st.bumped.size ? ` · ${st.bumped.size} new` : ''}`;
+    if (st.chartEl && st.bumped.has(st.chartVar) && st.chartEl._refresh) st.chartEl._refresh();
     draw();
+  };
+  // The open chart keeps its DOM (zoom, hover, live timer) across redraws.
+  const chartFor = (r) => {
+    if (!st.chartEl || st.chartVar !== r.v.variable) { st.chartEl = seriesChart(id, r.v, r.ts); st.chartVar = r.v.variable; }
+    return st.chartEl;
   };
   function draw() {
     clear(tableBox);
@@ -1026,7 +1065,7 @@ function latestPanel(id) {
     const row = (r) => {
       const on = st.open === r.v.variable;
       const val = r.point ? (typeof r.point.value === 'object' ? JSON.stringify(r.point.value) : String(r.point.value)) : r.err ? r.err : 'no data';
-      return h('tr', { class: (r.ts ? 'click' : 'dim') + (on ? ' sel' : ''), tabindex: r.ts ? '0' : null,
+      return h('tr', { class: (r.ts ? 'click' : 'dim') + (on ? ' sel' : '') + (st.bumped && st.bumped.has(r.v.variable) ? ' bump' : ''), tabindex: r.ts ? '0' : null,
         onclick: () => { if (!r.ts) return; st.open = on ? null : r.v.variable; draw(); },
         onkeydown: (e) => { if (e.key === 'Enter' && r.ts) { st.open = on ? null : r.v.variable; draw(); } } },
         h('td.f', r.v.variable, r.v.name && r.v.name !== r.v.variable ? h('span.vname', r.v.name) : null), h('td.t', r.v.type),
@@ -1038,19 +1077,20 @@ function latestPanel(id) {
     const tb = h('tbody');
     const openIdx = active.findIndex((r) => r.v.variable === st.open);
     const limit = st.allRows || st.q ? active.length : Math.max(ROWS, openIdx + 1);
-    active.slice(0, limit).forEach((r) => { tb.append(row(r)); if (st.open === r.v.variable) tb.append(h('tr.chart-row', h('td', { colspan: 5 }, seriesChart(id, r.v, r.ts)))); });
+    active.slice(0, limit).forEach((r) => { tb.append(row(r)); if (st.open === r.v.variable) tb.append(h('tr.chart-row', h('td', { colspan: 5 }, chartFor(r)))); });
     if (active.length > ROWS && !st.q) tb.append(h('tr.more-row', h('td', { colspan: 5 }, h('button.more', { onclick: () => { st.allRows = !st.allRows; draw(); } }, st.allRows ? 'Show fewer' : `Show ${active.length - limit} more active variable${active.length - limit === 1 ? '' : 's'}`))));
     if (!active.length) tb.append(h('tr', h('td.empty-cell', { colspan: 5 }, st.q ? 'No active variable matches.' : `Nothing submitted in the last ${label}.`)));
     if (quiet.length) {
       const showQ = st.showQuiet || !!st.q || quiet.some((r) => r.v.variable === st.open);
       tb.append(h('tr.grp.quiet-head', h('td', { colspan: 5 }, h('button.fold-inline', { 'aria-expanded': String(showQ), onclick: () => { st.showQuiet = !showQ; draw(); } },
         h('span.fold-chev', icon('chevron')), h('b', `Quiet · ${quiet.length}`), h('span.muted', st.win ? ` no data in the last ${label}` : ' never submitted')))));
-      if (showQ) quiet.forEach((r) => { tb.append(row(r)); if (st.open === r.v.variable && r.ts) tb.append(h('tr.chart-row', h('td', { colspan: 5 }, seriesChart(id, r.v, r.ts)))); });
+      if (showQ) quiet.forEach((r) => { tb.append(row(r)); if (st.open === r.v.variable && r.ts) tb.append(h('tr.chart-row', h('td', { colspan: 5 }, chartFor(r)))); });
     }
     t.append(tb); tableBox.append(t);
   }
   drawSeg();
-  box.append(h('div.vs-bar', q, winSeg, h('button.btn', { onclick: load }, icon('sync'), 'Refresh')), tableBox, chartBox);
+  box.append(h('div.vs-bar', q, winSeg, h('button.btn', { onclick: () => load() }, icon('sync'), 'Refresh'), autoRefresh('data', AR_DATA, box, () => load(true)), upd), tableBox, chartBox);
+  st.chartEl = null;
   setTimeout(load, 0);
   return box;
 }
@@ -1064,7 +1104,7 @@ function signalGrid(nodeId, rows, st, redraw) {
     const val = r.point ? (typeof r.point.value === 'object' ? (r.point.value && r.point.value.lat != null ? `${(+r.point.value.lat).toFixed(4)}, ${(+r.point.value.long).toFixed(4)}` : JSON.stringify(r.point.value)) : String(r.point.value)) : '';
     const fresh = Date.now() - r.ts < 600e3;
     const spark = h('div.spark');
-    const card = h('button.signal', { class: on ? 'on' : '', 'aria-pressed': String(on), title: `Chart ${r.v.variable}`,
+    const card = h('button.signal', { class: (on ? 'on' : '') + (st.bumped && st.bumped.has(r.v.variable) ? ' bump' : ''), 'aria-pressed': String(on), title: `Chart ${r.v.variable}`,
       onclick: () => { st.open = on ? null : r.v.variable; redraw(); if (!on) setTimeout(() => { const c = document.querySelector('.chart-row'); c && c.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, 30); } },
       h('div.sig-top', h('span.sig-name', r.v.name || r.v.variable), h('span.sig-age', { class: fresh ? 'fresh' : '' }, fresh ? h('span.live-dot') : null, ago(r.ts))),
       h('div.sig-val', val.length > 14 ? val.slice(0, 14) + '…' : val),
@@ -1080,14 +1120,29 @@ function signalGrid(nodeId, rows, st, redraw) {
       spark.append(h('div.sig-range', h('span', `min ${fmtNum(lo)}`), h('span', `max ${fmtNum(hi)}`)));
     };
     const key = `${r.v.variable}@${r.ts}`;
+    st.sparkBy ||= {};
+    const prev = st.sparkBy[r.v.variable];
+    const keep = (pts) => { st.spark[key] = pts; st.sparkBy[r.v.variable] = { ts: r.ts, pts }; };
     if (st.spark[key]) draw(st.spark[key]);
+    else if (r.v.type !== 'geo' && prev && prev.ts < r.ts && r.ts - prev.ts < 864e5) {
+      // Auto refresh: fetch only the gap since the last card and slide the window.
+      draw(prev.pts);
+      api('/v1/data/getData', { variable: r.v.variable, nodes: [nodeId], from: Math.floor(prev.ts / 1000), to: Math.floor(r.ts / 1000) + 1, limit: 600, order: 'desc' }, { section: 'nodes', quiet: true }).then((e) => {
+        if (!e.ok) return;
+        const d = e.json.data; const raw = Array.isArray(d) ? d : d ? (d[nodeId] || Object.values(d)[0] || []) : [];
+        const seen = new Set(prev.pts.map((p) => p.t));
+        const add = raw.map((p) => ({ t: toMs(p.timestamp), v: p.value })).filter((p) => p.t != null && !seen.has(p.t));
+        const pts = prev.pts.concat(add).filter((p) => p.t >= r.ts - 864e5).sort((a, b) => a.t - b.t);
+        keep(pts); draw(pts);
+      });
+    }
     else if (r.v.type !== 'geo') {
       spark.append(h('span.sig-none', '…'));
       const to = Math.floor(r.ts / 1000) + 1;
       api('/v1/data/getData', { variable: r.v.variable, nodes: [nodeId], from: to - 86400, to, limit: 600, order: 'desc' }, { section: 'nodes', quiet: true }).then((e) => {
         const d = e.ok ? e.json.data : null;
         const raw = Array.isArray(d) ? d : d ? (d[nodeId] || Object.values(d)[0] || []) : [];
-        st.spark[key] = raw.map((p) => ({ t: toMs(p.timestamp), v: p.value })).filter((p) => p.t != null).sort((a, b) => a.t - b.t);
+        keep(raw.map((p) => ({ t: toMs(p.timestamp), v: p.value })).filter((p) => p.t != null).sort((a, b) => a.t - b.t));
         draw(st.spark[key]);
       });
     } else draw([]);
@@ -1281,6 +1336,7 @@ function seriesChart(nodeId, v, lastTs) {
   new ResizeObserver(debounce(() => { if (root.isConnected && st.pts) render(); }, 120)).observe(root);
   if (st.pts) setTimeout(render, 0); else fetchData();
   if (st.live) setLive(true);
+  root._refresh = () => { if (!st.anchor && !st.live) fetchData(true); };
   return root;
 }
 function dur(ms) {
@@ -1535,18 +1591,47 @@ PAGES.commands = () => h('div', ...pageHead('commands', 'Commands', 'Project-wid
   commandsPanel(null));
 
 function logsPanel(nodeId) {
-  const box = h('div'); const out = h('div');
-  const load = async (sec) => {
-    clear(out).append(h('p.empty-note', 'Loading logs…'));
-    const e = await api('/v1/logs/getLogs', { nodeid: nodeId, from: safeNow() - sec * 1000, to: safeNow(), order: 'desc', limit: 500 }, { section: 'nodes', quiet: true });
-    clear(out);
-    if (!e.ok) { out.append(h('div.errata', h('b', 'Failed'), h('span', errText(e)))); return; }
-    const d = e.json.data || [];
-    if (!d.length) { out.append(h('p.empty-note', 'No logs in this window.')); return; }
-    out.append(h('pre.code.logs', d.map((l) => `${fmtTime(l.timestamp)}  ${l.log}`).join('\n')));
+  const st = (opUI['logs-' + nodeId] ||= { win: 3600, lines: null });
+  const box = h('div'); const out = h('div'); const seg = h('div.seg'); const upd = h('span.upd');
+  const lkey = (l) => `${l.timestamp}|${l.log}`;
+  const line = (l, fresh) => h('span.ll', { class: fresh ? 'new' : '' }, h('span.lt', fmtTime(l.timestamp)), '  ', l.log);
+  let pre = null;
+  const render = () => {
+    clear(out); pre = null;
+    if (!st.lines.length) { out.append(h('p.empty-note', 'No logs in this window.')); return; }
+    pre = h('pre.code.logs', st.lines.map((l) => line(l)));
+    out.append(pre);
   };
-  box.append(h('div.actions', ...[['15 min', 900], ['1 hour', 3600], ['24 hours', 86400], ['7 days', 604800]].map(([l, s]) => h('button.btn.sm', { onclick: () => load(s) }, l))), out);
-  setTimeout(() => load(3600), 0);
+  const load = async (quiet) => {
+    if (!quiet || !st.lines) clear(out).append(h('p.empty-note', 'Loading logs…'));
+    const e = await api('/v1/logs/getLogs', { nodeid: nodeId, from: safeNow() - st.win * 1000, to: safeNow(), order: 'desc', limit: 500 }, { section: 'nodes', quiet: true });
+    if (!e.ok) {
+      if (quiet && st.lines) { upd.textContent = `Refresh failed: ${errText(e)}`; return; }
+      clear(out).append(h('div.errata', h('b', 'Failed'), h('span', errText(e)))); return;
+    }
+    const d = e.json.data || [];
+    if (quiet && st.lines && pre && pre.isConnected) {
+      // Prepend only the new lines so a reader scrolled further down stays in place.
+      const had = new Set(st.lines.map(lkey));
+      const fresh = d.filter((l) => !had.has(lkey(l)));
+      if (fresh.length) {
+        const h0 = pre.scrollHeight, top = pre.scrollTop;
+        pre.prepend(...fresh.map((l) => line(l, true)));
+        if (top > 0) pre.scrollTop = top + (pre.scrollHeight - h0);
+        while (pre.childNodes.length > 500) pre.lastChild.remove();
+      }
+      st.lines = fresh.concat(st.lines).slice(0, 500);
+      upd.textContent = `Updated ${clock()}${fresh.length ? ` · ${fresh.length} new` : ''}`;
+      return;
+    }
+    st.lines = d;
+    upd.textContent = `Updated ${clock()}`;
+    render();
+  };
+  const drawSeg = () => { clear(seg); for (const [l, sec] of [['15 min', 900], ['1 hour', 3600], ['24 hours', 86400], ['7 days', 604800]]) seg.append(h('button', { 'aria-pressed': String(st.win === sec), onclick: () => { st.win = sec; drawSeg(); load(); } }, l)); };
+  drawSeg();
+  box.append(h('div.vs-bar', seg, h('button.btn', { onclick: () => load() }, icon('sync'), 'Refresh'), autoRefresh('logs', AR_LOGS, box, () => load(true)), upd), out);
+  setTimeout(() => load(), 0);
   return box;
 }
 function childPanel(parentId) {
@@ -2290,7 +2375,7 @@ const Mock = {
       }
       case '/v1/valuestore/getValue': return ok({ namespace: body.namespace, key: body.key, value: body.key === 'report_interval' ? 30 : body.key === 'last_boot_reason' ? 'POWERON_RESET' : 'pool.ntp.org', type: 'string', modified: Date.now() - 3.6e6 });
       case '/v1/commands/list': return ok({ totalCount: 14, data: [{ commandId: 'c1', nodeId: body.filter.nodeId || n0[0].nodeid, command: 'reboot', status: 'success', issuedAt: Date.now() - 7.2e6, data: '' }, { commandId: 'c2', nodeId: body.filter.nodeId || n0[3].nodeid, command: 'set_interval', status: 'pending', issuedAt: Date.now() - 6e5, data: '30' }], count: 2 });
-      case '/v1/logs/getLogs': return ok({ data: [...this.sub.logs.map((l) => ({ log: l.log, timestamp: l.timestamp })), ...['I (312) gw: modem ready, RSSI -71', 'I (1840) anedya: bound, time synced', 'W (60210) modbus: slave 3 timeout, retrying', 'I (60450) anedya: submitData 12 points ok'].map((log, i) => ({ log, timestamp: Date.now() - (4 - i) * 61000 }))], count: 4 });
+      case '/v1/logs/getLogs': return ok({ data: [...this.sub.logs.map((l) => ({ log: l.log, timestamp: l.timestamp })), ...['I (312) gw: modem ready, RSSI -71', 'I (1840) anedya: bound, time synced', 'W (60210) modbus: slave 3 timeout, retrying', 'I (60450) anedya: submitData 12 points ok'].map((log, i) => ({ log, timestamp: (this.t0 ||= Date.now()) - (4 - i) * 61000 }))], count: 4 });
       case '/v1/node/child/list': return ok({ data: [], count: 0 });
       case '/v1/health/stats': { const out = []; const s0 = Math.floor(Date.now() / 1000) - 13 * 86400; for (let i = 0; i < 14; i++) out.push({ timestamp: s0 + i * 86400, hbCount: Math.round(1200 + 700 * Math.sin(i / 2) + (body.node.charCodeAt(0) % 7) * 60) }); return ok({ data: out }); }
       case '/v1/assets/list': return ok({ data: [], totalcount: 27, totalstorage: 23475824 });
