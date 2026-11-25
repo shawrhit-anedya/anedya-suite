@@ -674,16 +674,16 @@ function lastSeenBars() {
   return h('div.lsbars', rows.map(([l, v, cls]) => h('div.lsb', h('span.lsb-k', l), h('span.lsb-track', h('span.lsb-fill', { class: cls, style: { width: v ? `max(4px, ${(v / max) * 100}%)` : '0' } })), h('span.lsb-v', String(v)))));
 }
 
-function hbChart(hb) {
+function hbChart(hb, opts = {}) {
   const box = h('div.hb');
-  if (!hb.length) { box.append(h('p.empty-note', 'No heartbeat history in the last 14 days.')); return box; }
-  const W = 440, H = 190, m = { l: 40, r: 6, t: 12, b: 24 };
+  if (!hb.length) { box.append(h('p.empty-note', opts.empty || 'No heartbeat history in the last 14 days.')); return box; }
+  const W = opts.w || 440, H = opts.h || 190, m = { l: 40, r: 6, t: 12, b: 24 };
   const max = Math.max(1, ...hb.map((x) => x.count));
   const ticks = niceTicks(0, max, 4); const top = ticks[ticks.length - 1] || max;
   const bw = (W - m.l - m.r) / hb.length;
   const NS = 'http://www.w3.org/2000/svg';
   const el = (t, a = {}, txt) => { const e = document.createElementNS(NS, t); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); if (txt != null) e.textContent = txt; return e; };
-  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, class: 'hbsvg', role: 'img', 'aria-label': 'Heartbeats per day over the last 14 days' });
+  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, class: 'hbsvg', role: 'img', 'aria-label': opts.label || 'Heartbeats per day over the last 14 days' });
   const Y = (v) => m.t + (1 - v / top) * (H - m.t - m.b);
   for (const t of ticks) { svg.append(el('line', { x1: m.l, x2: W - m.r, y1: Y(t), y2: Y(t), class: 'grid' }), el('text', { x: m.l - 8, y: Y(t) + 4, 'text-anchor': 'end', class: 'ax' }, fmtTick(t))); }
   const tip = h('div.tip', { hidden: true });
@@ -693,8 +693,8 @@ function hbChart(hb) {
     const g = el('g', { class: 'hbg', tabindex: '0' });
     g.append(el('rect', { x: m.l + i * bw, y: m.t, width: bw, height: H - m.t - m.b, class: 'hit' }));
     if (x.count) g.append(el('path', { d: `M${bx},${H - m.b}V${y + 4}q0,-4 4,-4h${w - 8}q4,0 4,4V${H - m.b}Z`, class: 'bar', style: `--i:${i}` }));
-    if (i % 2 === (hb.length - 1) % 2) svg.append(el('text', { x: bx + w / 2, y: H - 8, 'text-anchor': 'middle', class: 'ax' }, `${d.toLocaleString('en', { month: 'short' })} ${d.getDate()}`));
-    const show = () => { tip.hidden = false; clear(tip).append(h('div.tv', `${x.count.toLocaleString()} heartbeats`), h('div.tt', `${d.toDateString()} · ${x.nodes} node${x.nodes === 1 ? '' : 's'} active`)); tip.style.left = `${((bx + w / 2) / W) * 100}%`; tip.style.top = `${(Math.min(y, H - m.b - 20) / H) * 100}%`; };
+    if ((hb.length - 1 - i) % Math.max(2, Math.ceil(hb.length / 8)) === 0) svg.append(el('text', { x: bx + w / 2, y: H - 8, 'text-anchor': 'middle', class: 'ax' }, `${d.toLocaleString('en', { month: 'short' })} ${d.getDate()}`));
+    const show = () => { tip.hidden = false; clear(tip).append(h('div.tv', `${x.count.toLocaleString()} heartbeats`), h('div.tt', opts.single ? `${d.toDateString()}${x.count ? ` · about one every ${dur(864e5 / x.count)}` : ' · silent'}` : `${d.toDateString()} · ${x.nodes} node${x.nodes === 1 ? '' : 's'} active`)); tip.style.left = `${((bx + w / 2) / W) * 100}%`; tip.style.top = `${(Math.min(y, H - m.b - 20) / H) * 100}%`; };
     g.addEventListener('pointerenter', show); g.addEventListener('focus', show);
     g.addEventListener('pointerleave', () => tip.hidden = true); g.addEventListener('blur', () => tip.hidden = true);
     svg.append(g);
@@ -921,17 +921,18 @@ PAGES.node = (id) => {
   const wrap = h('div.cockpit');
   const isBench = p.nodeId === id;
   wrap.append(h('button.btn.ghost.back', { onclick: () => go('nodes') }, icon('back'), 'All nodes'),
-    h('div.page-head', h('span.n', secNo('nodes')), h('h1', n.node_name || short(id)), statusPill(health(id))),
+    h('div.page-head', h('span.n', secNo('nodes')), h('h1', n.node_name || short(id)), h('span#nodePill', statusPill(health(id)))),
     n.node_desc ? h('p.page-desc', n.node_desc) : null);
   const hs = health(id);
   const dl = h('dl.spec');
-  const row = (k, v, opts = {}) => { if (v == null || v === '') return; dl.append(h('dt', k), h('dd', { class: opts.mono ? 'mono' : '', title: opts.mono && !opts.reveal ? String(v) : null }, h('span.sv', v), opts.copy ? h('button.use', { onclick: () => copy(String(opts.copy), `${k} copied`) }, 'copy') : null, opts.reveal ? revealBtn(opts.reveal) : null)); };
+  const row = (k, v, opts = {}) => { if (v == null || v === '') return; dl.append(h('dt', k), h('dd', { id: opts.id || null, class: opts.mono ? 'mono' : '', title: opts.mono && !opts.reveal ? String(v) : null }, h('span.sv', v), opts.copy ? h('button.use', { onclick: () => copy(String(opts.copy), `${k} copied`) }, 'copy') : null, opts.reveal ? revealBtn(opts.reveal) : null)); };
   row('Node ID', id, { mono: true, copy: id });
   row('Device ID', n.deviceId, { mono: true, copy: n.deviceId });
   row('Bound', n.bindingstatus === undefined ? null : n.bindingstatus ? 'Yes, a physical device is bound' : 'No device bound');
   row('Binding key', n.nodebindingkey ? '••••••••' : null, { mono: true, copy: n.nodebindingkey, reveal: n.nodebindingkey });
   row('Connection key', n.connectionKey ? '••••••••' : null, { mono: true, copy: n.connectionKey, reveal: n.connectionKey });
-  row('Last heartbeat', hs.last ? `${fmtTime(hs.last)} · ${ago(hs.last)}` : nodeCache().healthAt ? 'None on record' : 'Not checked yet, open the Nodes page');
+  row('Last heartbeat', hbText(id), { id: 'nodeHbRow' });
+  setTimeout(() => { const t = (nodeCache().hbChecked || {})[id]; if (p.apiKey && (!t || Date.now() - t > 60e3)) refreshNodeHealth(id); }, 0);
   row('Created', n.created ? `${fmtTime(n.created)} · ${ago(n.created)}` : null);
   row('Modified', n.modified ? `${fmtTime(n.modified)} · ${ago(n.modified)}` : null);
   if ((n.tags || []).length) dl.append(h('dt', 'Tags'), h('dd', n.tags.map((t) => h('span.tag', `${t.key}: ${t.value}`))));
@@ -941,6 +942,7 @@ PAGES.node = (id) => {
 
   wrap.append(h('div.panel-tools', h('button.btn.sm.ghost', { onclick: () => toggleAllPanels(wrap, true) }, 'Expand all'), h('button.btn.sm.ghost', { onclick: () => toggleAllPanels(wrap, false) }, 'Collapse all')));
   wrap.append(panel('Variables', 'Most recently updated first. Click one to chart it.', () => latestPanel(id), { key: 'vars', open: true }));
+  wrap.append(panel('Heartbeat', 'Contact status and how many heartbeats arrived each day.', () => heartbeatPanel(id), { key: 'hb', open: true }));
   wrap.append(panel('Node ValueStore', `Keys in this node's namespace.`, () => vsBrowser({ scope: 'node', id, fixed: true }), { key: 'vs' }));
   wrap.append(panel('Commands', 'Recent commands for this node, and send a new one.', () => commandsPanel(id), { key: 'cmd' }));
   wrap.append(panel('Device logs', 'Logs the device submitted through /v1/logs/submitLogs.', () => logsPanel(id), { key: 'logs' }));
@@ -948,6 +950,78 @@ PAGES.node = (id) => {
   wrap.append(panel('Edit node', null, () => editPanel(n), { key: 'edit' }));
   return wrap;
 };
+/* ---------------------------------------------------------------- heartbeat (node view) */
+function hbText(id) {
+  const hs = health(id); const c = nodeCache();
+  if (hs.last) return `${fmtTime(hs.last)} · ${ago(hs.last)}`;
+  return c.healthAt || (c.hbChecked || {})[id] ? 'None on record' : 'Checking…';
+}
+async function refreshNodeHealth(id) {
+  const c = nodeCache();
+  const e = await api('/v1/health/status', { nodes: [id], lastContactThreshold: 300 }, { section: 'nodes', quiet: true });
+  if (!e.ok) return e;
+  const v = e.json.data && e.json.data[id];
+  if (v != null) c.health[id] = v; else delete c.health[id];
+  (c.hbChecked ||= {})[id] = Date.now(); saveNodes();
+  const pill = $('#nodePill'); if (pill && S.page === 'node' && S.pageArg === id) clear(pill).append(statusPill(health(id)));
+  const row = $('#nodeHbRow'); if (row) { const sv = row.querySelector('.sv'); if (sv) sv.textContent = hbText(id); }
+  return e;
+}
+const HB_RANGES = [['7 days', 7], ['14 days', 14], ['30 days', 30]];
+function heartbeatPanel(id) {
+  const st = (opUI['hb-' + id] ||= { days: 14, rows: null });
+  const box = h('div.hbpanel');
+  const seg = h('div.seg'); const upd = h('span.upd');
+  const now = h('div.hb-now'); const body = h('div');
+  const drawNow = () => {
+    const hs = health(id); clear(now);
+    const status = !hs.known ? (nodeCache().hbChecked || {})[id] ? 'never' : 'unknown' : hs.online ? 'online' : 'offline';
+    const big = { online: 'Online', offline: 'Offline', never: 'No heartbeat on record', unknown: 'Checking…' }[status];
+    now.append(
+      h('div.hn-main', h('span.hn-dot', { class: status }), h('div', h('div.hn-state', big),
+        h('div.hn-sub', hs.last ? [h('b', ago(hs.last)), ` · ${fmtTime(hs.last)}`] : status === 'never' ? 'This node has never sent /v1/heartbeat.' : ''))),
+      h('div.hn-note', 'Online means the platform heard from the node in the last 5 minutes.'));
+  };
+  const drawBody = () => {
+    clear(body);
+    if (!st.rows) return;
+    // Fill every day in the range, so silent days show as gaps rather than vanishing.
+    const today = Math.floor(Date.now() / 864e5);
+    const by = new Map(st.rows.map((r) => [r.day, r.count]));
+    const hb = Array.from({ length: st.days }, (_, i) => { const day = today - st.days + 1 + i; return { day, count: by.get(day) || 0, nodes: by.get(day) ? 1 : 0 }; });
+    const total = hb.reduce((a, x) => a + x.count, 0);
+    const active = hb.filter((x) => x.count).length;
+    const full = hb.slice(0, -1).filter((x) => x.count);
+    const avg = full.length ? full.reduce((a, x) => a + x.count, 0) / full.length : 0;
+    const todayN = hb[hb.length - 1].count;
+    const silent = hb.filter((x) => !x.count).length;
+    const stat = (k, v, hint, cls) => h('div.ss', h('div.k', k), h('div.v', { class: cls || '' }, v), hint ? h('div.h', hint) : null);
+    body.append(h('div.hb-stats',
+      stat('Heartbeats', total.toLocaleString(), `last ${st.days} days`),
+      stat('Today so far', todayN.toLocaleString(), avg ? `${Math.round((todayN / avg) * 100)}% of a usual day` : ''),
+      stat('Per day', avg ? Math.round(avg).toLocaleString() : '0', avg ? `about one every ${dur(864e5 / avg)}` : 'no full day yet'),
+      stat('Silent days', String(silent), `of ${st.days}`, silent ? 'warn' : '')),
+      hbChart(hb, { single: true, w: 760, h: 220, label: `Heartbeats per day for this node over the last ${st.days} days`, empty: 'No heartbeats in this range.' }));
+    if (!total) body.append(h('p.empty-note', `No heartbeats in the last ${st.days} days.`));
+  };
+  const load = async (quiet) => {
+    if (quiet !== true) { clear(body).append(h('p.empty-note', 'Reading heartbeat history…')); }
+    const [, e] = await Promise.all([refreshNodeHealth(id), api('/v1/health/stats', { node: id, from: Math.floor(safeNow() / 1000) - st.days * 86400 }, { section: 'nodes', quiet: true })]);
+    drawNow();
+    if (!e.ok) { if (quiet === true && st.rows) upd.textContent = `Refresh failed: ${errText(e)}`; else clear(body).append(h('div.errata', h('b', 'Failed'), h('span', errText(e)))); return; }
+    const days = new Map();
+    for (const r of e.json.data || []) { const t = toMs(r.timestamp); if (!t) continue; const day = Math.floor(t / 864e5); days.set(day, (days.get(day) || 0) + (r.hbCount || 0)); }
+    st.rows = [...days].map(([day, count]) => ({ day, count }));
+    upd.textContent = `Updated ${clock()}`;
+    drawBody();
+  };
+  const drawSeg = () => { clear(seg); for (const [l, d] of HB_RANGES) seg.append(h('button', { 'aria-pressed': String(st.days === d), onclick: () => { st.days = d; drawSeg(); load(); } }, l)); };
+  drawSeg(); drawNow();
+  box.append(now, h('div.vs-bar', seg, h('button.btn', { onclick: () => load() }, icon('sync'), 'Refresh'), autoRefresh('hb', AR_DATA, box, () => load(true)), upd), body);
+  if (st.rows) drawBody();
+  setTimeout(() => load(!!st.rows), 0);
+  return box;
+}
 function statusPill(hs) {
   if (!hs.known) return h('span.pill', nodeCache().healthAt ? 'Never seen' : 'Health unknown');
   return h('span.pill', { class: hs.online ? 'good' : 'warn' }, h('span.pd'), hs.online ? 'Online' : 'Offline', hs.last ? h('span.pl', ` · ${ago(hs.last)}`) : null);
