@@ -507,18 +507,27 @@ let dashLoading = null;
 const dashCache = () => nodeCache().dash || null;
 function setDashNote(t) { const n = $('#dashNote'); if (n) n.textContent = t; }
 
-async function loadDash() {
+/* A quiet (auto) refresh rereads health, latest data and platform counts every
+   time, but the heavy parts (14-day heartbeat history and the 24 h point count)
+   only when they are older than 15 minutes. */
+const DASH_HEAVY_MS = 15 * 60e3;
+async function loadDash(opts = {}) {
   if (dashLoading) return dashLoading;
+  const quiet = !!opts.quiet;
+  const prev = dashCache();
+  const light = quiet && prev && prev.heavyAt && Date.now() - prev.heavyAt < DASH_HEAVY_MS;
+  const note = quiet ? () => {} : setDashNote;
+  if (quiet) setDashNote('Refreshing…');
   dashLoading = (async () => {
     const c = nodeCache();
-    if (!c.list.length) { setDashNote('Loading the node list…'); await syncNodes(); }
+    if (!c.list.length) { note('Loading the node list…'); await syncNodes(); }
     if (!c.list.length) return;
-    setDashNote('Checking device health…'); await checkHealth();
+    note('Checking device health…'); await checkHealth();
     const now = Date.now(), nowS = Math.floor(safeNow() / 1000);
-    const d = { at: now, hb: [], vars: [], nodeLast: {}, points24: 0, pointsSeries: 0, pointsCapped: false, counts: {} };
+    const d = { at: now, heavyAt: light ? prev.heavyAt : now, hb: [], vars: [], nodeLast: {}, points24: 0, pointsSeries: 0, pointsCapped: false, counts: {} };
 
     // daily heartbeats for the last 14 days, from nodes that have ever sent one
-    const seen = c.list.filter((n) => c.health[n.nodeid] != null).map((n) => n.nodeid);
+    const seen = light ? [] : c.list.filter((n) => c.health[n.nodeid] != null).map((n) => n.nodeid);
     const days = new Map();
     let k = 0;
     await pool(seen, 6, async (id) => {
@@ -527,12 +536,12 @@ async function loadDash() {
         const day = Math.floor(toMs(r.timestamp) / 864e5);
         const x = days.get(day) || { day, count: 0, nodes: 0 }; x.count += r.hbCount || 0; if (r.hbCount > 0) x.nodes++; days.set(day, x);
       }
-      setDashNote(`Reading heartbeat history ${++k} of ${seen.length}…`);
+      note(`Reading heartbeat history ${++k} of ${seen.length}…`);
     });
-    d.hb = [...days.values()].sort((a, b) => a.day - b.day).slice(-14);
+    d.hb = light ? prev.hb : [...days.values()].sort((a, b) => a.day - b.day).slice(-14);
 
     // latest point of every variable on every node (data/latest takes at most 50 nodes)
-    let vars = []; try { vars = await getVariables(true); } catch {}
+    let vars = []; try { vars = await getVariables(!light); } catch {}
     const ids = c.list.map((n) => n.nodeid);
     const jobs = []; for (const v of vars) for (let i = 0; i < ids.length; i += 50) jobs.push([v, ids.slice(i, i + 50)]);
     const perVar = new Map(vars.map((v) => [v.variable, { variable: v.variable, name: v.name, type: v.type, n24: 0, n7: 0, last: 0, nodes: [] }]));
@@ -552,21 +561,23 @@ async function loadDash() {
           if (!d.nodeLast[nid] || t > d.nodeLast[nid]) d.nodeLast[nid] = t;
         }
       }
-      if (++k % 10 === 0) setDashNote(`Scanning data activity ${k} of ${jobs.length}…`);
+      if (++k % 10 === 0) note(`Scanning data activity ${k} of ${jobs.length}…`);
     });
     d.vars = [...perVar.values()].map((x) => ({ ...x, nodes: undefined }));
 
     // data points in the last 24 h, counted from each fresh series (capped for speed)
-    const series = fresh.slice(0, 200); d.pointsCapped = fresh.length > 200; d.pointsSeries = fresh.length;
+    const series = light ? [] : fresh.slice(0, 200);
+    if (light) Object.assign(d, { points24: prev.points24, pointsCapped: prev.pointsCapped, pointsSeries: prev.pointsSeries });
+    else { d.pointsCapped = fresh.length > 200; d.pointsSeries = fresh.length; }
     k = 0;
     await pool(series, 8, async ([variable, nid]) => {
       const e = await api('/v1/data/getData', { variable, nodes: [nid], from: nowS - 86400, to: nowS, limit: 5000, order: 'desc' }, { section: 'dash', quiet: true });
       if (e.ok) { const dd = e.json.data; const raw = Array.isArray(dd) ? dd : dd ? (dd[nid] || Object.values(dd)[0] || []) : []; d.points24 += raw.length; }
-      if (++k % 10 === 0) setDashNote(`Counting data points ${k} of ${series.length}…`);
+      if (++k % 10 === 0) note(`Counting data points ${k} of ${series.length}…`);
     });
 
     // platform counts
-    setDashNote('Reading platform counts…');
+    note('Reading platform counts…');
     const [cmd, assets, deps] = await Promise.all([
       api('/v1/commands/list', { filter: { status: ['pending'] }, limit: 1, offset: 0 }, { section: 'dash', quiet: true }),
       api('/v1/assets/list', { limit: 1, offset: 0 }, { section: 'dash', quiet: true }),
@@ -592,7 +603,8 @@ PAGES.dash = () => {
   wrap.append(h('div.dash-head',
     h('div', h('div.page-head', h('span.n', secNo('dash')), h('h1', 'Overview')),
       h('p.page-desc', `Fleet health and data activity for ${p.name || 'this profile'} on ${p.region || 'ap-in-1'}.`)),
-    h('div.dash-actions', h('span.muted#dashNote', d ? `Updated ${ago(d.at)}` : ''),
+    h('div.dash-actions', h('span.muted#dashNote', d ? `Updated ${clock(new Date(d.at))}` : ''),
+      autoRefresh('dash', AR_DASH, () => S.page === 'dash', () => loadDash({ quiet: true })),
       h('button.btn', { onclick: () => loadDash() }, icon('sync'), 'Refresh'))));
   if (!p.apiKey) { wrap.append(h('div.dash-empty', h('h3', 'Add your API key to see the overview'), h('p', 'It stays on this machine and is only sent to Anedya.'), h('button.btn.primary', { onclick: () => go('profiles') }, 'Open Profiles & keys'))); return wrap; }
   if (!c.list.length && !d) { wrap.append(h('div.dash-empty', h('h3', 'Building your overview'), h('p', 'Loading nodes, health and data activity. The first load reads every node, so it takes a little while.'))); setTimeout(() => loadDash(), 0); return wrap; }
@@ -993,28 +1005,36 @@ const VAR_WINDOWS = [['1 hour', 3600], ['24 hours', 86400], ['7 days', 604800], 
    It stops itself when the panel leaves the page and skips ticks while the
    window is hidden or the previous reload is still running. The interval is
    remembered per kind (logs, data), not per node. */
+const AR_RUN = {};   // per kind: { timer, gen, busy }, so re-rendering a page never stacks timers
 function autoRefresh(kind, choices, root, tick) {
   const mem = (S.autoRefresh ||= {});
-  let timer = null, busy = false;
-  const dot = h('span.ar-dot');
+  const run = (AR_RUN[kind] ||= { timer: null, gen: 0, busy: false });
+  const alive = () => (typeof root === 'function' ? root() : root.isConnected);
+  const shown = () => typeof root === 'function' || root.getClientRects().length > 0;
   const sel = h('select', { 'aria-label': 'Auto refresh interval', onchange: (e) => { mem[kind] = Number(e.target.value); saveState(); arm(); } },
     choices.map(([l, sec]) => h('option', { value: sec, selected: (mem[kind] || 0) === sec }, l)));
-  const el = h('label.ar', dot, h('span', 'Auto'), sel);
+  const el = h('label.ar', { class: (mem[kind] ? 'on' : '') + (run.busy ? ' busy' : '') }, h('span.ar-dot'), h('span', 'Auto'), sel);
   const arm = () => {
-    clearTimeout(timer); timer = null;
+    clearTimeout(run.timer); run.timer = null;
+    const gen = ++run.gen;
     el.classList.toggle('on', !!mem[kind]);
     if (!mem[kind]) return;
-    timer = setTimeout(async function run() {
-      if (!root.isConnected) return;
-      if (!busy && !document.hidden && root.getClientRects().length) { busy = true; el.classList.add('busy'); try { await tick(); } finally { busy = false; el.classList.remove('busy'); } }
-      if (root.isConnected && mem[kind]) timer = setTimeout(run, mem[kind] * 1000);
-    }, mem[kind] * 1000);
+    const step = async () => {
+      if (gen !== run.gen || !alive()) return;
+      if (!run.busy && !document.hidden && shown()) {
+        run.busy = true; el.classList.add('busy');
+        try { await tick(); } finally { run.busy = false; el.classList.remove('busy'); }
+      }
+      if (gen === run.gen && alive() && mem[kind]) run.timer = setTimeout(step, mem[kind] * 1000);
+    };
+    run.timer = setTimeout(step, mem[kind] * 1000);
   };
   setTimeout(arm, 0);
   return el;
 }
 const AR_LOGS = [['Off', 0], ['5 s', 5], ['10 s', 10], ['30 s', 30], ['1 min', 60]];
 const AR_DATA = [['Off', 0], ['10 s', 10], ['30 s', 30], ['1 min', 60], ['5 min', 300]];
+const AR_DASH = [['Off', 0], ['30 s', 30], ['1 min', 60], ['5 min', 300], ['15 min', 900]];
 function latestPanel(id) {
   const box = h('div.varpanel');
   const st = (opUI['vars-' + id] ||= { win: 86400, q: '', rows: null, open: null, allCards: false, allRows: false, showQuiet: false });
