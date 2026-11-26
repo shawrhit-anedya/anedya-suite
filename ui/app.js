@@ -1616,11 +1616,29 @@ function valueEditor(r, v, opts) {
     ta,
     h('div.actions', h('label.inline-label', 'Type ', ty),
       h('button.btn.primary.sm', { onclick: async () => {
-        const body = { namespace: r.namespace, key: r.key, type: ty.value, value: encodeVsValue(ta.value, ty.value) };
-        const e = await api('/v1/valuestore/setValue', body, { section: `vs-${opts.scope}` });
+        const e = await vsSet(r.namespace, r.key, ty.value, ta.value, `vs-${opts.scope}`);
         toast(e.ok ? `Saved ${r.key}` : errText(e));
       } }, 'Save value'),
       h('button.btn.sm', { onclick: () => copy(shown, 'Value copied') }, icon('copy'), 'Copy')));
+}
+// Node keys are written the way the device writes them: device API, node's own connection key.
+const CONN_KEYS = {};
+async function nodeConnKey(nodeId) {
+  const p = prof();
+  if (p.nodeId === nodeId && p.connKey) return p.connKey;
+  const n = nodeById(nodeId);
+  if (n && n.connectionKey) return n.connectionKey;
+  if (CONN_KEYS[nodeId]) return CONN_KEYS[nodeId];
+  const e = await api('/v1/node/getConnectionKey', { nodeid: nodeId }, { section: 'nodes', quiet: true });
+  if (e.ok && e.json && e.json.connectionKey) return (CONN_KEYS[nodeId] = e.json.connectionKey);
+  return '';
+}
+const deviceVsValue = (v, type) => type === 'float' ? Number(v) : type === 'boolean' ? /^(true|1|yes|on)$/i.test(String(v).trim()) : encodeVsValue(v, type);
+async function vsSet(ns, key, type, raw, section) {
+  if (ns.scope !== 'node') return api('/v1/valuestore/setValue', { namespace: ns, key, type, value: encodeVsValue(raw, type) }, { section });
+  const secret = await nodeConnKey(ns.id);
+  if (!secret) return { ok: false, res: { error: 'No connection key for this node. Check the API key can read node connection keys.' }, json: null };
+  return dev('/v1/valuestore/setValue', { key, value: deviceVsValue(raw, type), type }, { section, secret });
 }
 function safeB64(s) { try { return new TextDecoder().decode(Uint8Array.from(atob(s), (c) => c.charCodeAt(0))); } catch { return String(s); } }
 function encodeVsValue(v, type) {
@@ -1647,7 +1665,7 @@ function newKeyForm(opts, done) {
     const body = { namespace: { scope: opts.scope, id: opts.fixed ? opts.id : opts.scope === 'global' ? prof().projectId || '' : (v.nsid || '').trim() }, key: (v.key || '').trim(), type: v.type || 'string', value: encodeVsValue(v.value || '', v.type || 'string') };
     if (!body.namespace.id) { toast(opts.scope === 'global' ? 'Add the project ID above first' : 'Pick a node'); return; }
     if (!body.key) { toast('Key is required'); return; }
-    const e = await api('/v1/valuestore/setValue', body, { section: opts.fixed ? 'nodes' : `vs-${opts.scope}` });
+    const e = await vsSet(body.namespace, body.key, body.type, v.value || '', opts.fixed ? 'nodes' : `vs-${opts.scope}`);
     toast(e.ok ? `Set ${body.key}` : errText(e)); if (e.ok) done();
   } }, icon('send'), 'Set value')));
   return form;
