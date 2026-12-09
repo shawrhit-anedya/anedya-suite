@@ -302,7 +302,7 @@ function curlOf(r) {
   if (r.method === 'PUBLISH' || r.method === 'CONNECT') {
     const m = /^mqtts:\/\/([^:/]+):(\d+)\/?(.*)$/.exec(r.url || '') || [];
     const id = ((r.requestHeaders || []).find(([k]) => k === 'client-id') || [])[1] || '<device id>';
-    return `mosquitto_pub -h ${m[1]} -p ${m[2] || 8883} --capath /etc/ssl/certs -i '${id}' -u '${id}' -P '<connection key>' -q 0 \\\n  -t '${m[3] || ''}' -m '${String(r.requestBody || '').replace(/'/g, "'\\''")}'`;
+    return `mosquitto_pub -h ${m[1]} -p ${m[2] || 8883} --cafile anedya-root-ca3.pem -i '${id}' -u '${id}' -P '<connection key>' -q 0 \\\n  -t '${m[3] || ''}' -m '${String(r.requestBody || '').replace(/'/g, "'\\''")}'`;
   }
   const hs = (r.requestHeaders || []).map(([k, v]) => `  -H '${k}: ${v}'`).join(' \\\n');
   return `curl -X ${r.method} '${r.url}' \\\n${hs}${r.requestBody ? ` \\\n  -d '${r.requestBody.replace(/'/g, "'\\''")}'` : ''}`;

@@ -2,7 +2,7 @@
 // client ID and username = physical device ID, password = connection key.
 // Requests carry a reqId; Anedya answers on .../response or .../errors.
 
-use rumqttc::{AsyncClient, ConnectionError, Event, EventLoop, MqttOptions, Packet, QoS, Transport};
+use rumqttc::{AsyncClient, ConnectionError, Event, EventLoop, MqttOptions, Packet, QoS, TlsConfiguration, Transport};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -10,6 +10,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::State;
 use tokio::sync::{oneshot, Mutex};
+
+/// Anedya Root CA 3 (self-signed, not in OS trust stores). The broker chain is
+/// *.<region>.anedya.io -> Anedya E1 -> Anedya Root CA 3.
+const ANEDYA_ROOT_CA3: &[u8] = include_bytes!("../certs/anedya-root-ca3.pem");
 
 type Reply = Result<(String, String), String>;
 type Waiters = Arc<Mutex<HashMap<String, oneshot::Sender<Reply>>>>;
@@ -129,7 +133,7 @@ pub async fn mqtt_connect(state: State<'_, Mqtt>, req: ConnectReq) -> Result<Con
     opts.set_credentials(dev.clone(), req.secret.trim().to_string());
     opts.set_keep_alive(Duration::from_secs(30));
     opts.set_clean_session(true);
-    opts.set_transport(Transport::tls_with_default_config());
+    opts.set_transport(Transport::Tls(TlsConfiguration::Simple { ca: ANEDYA_ROOT_CA3.to_vec(), alpn: None, client_auth: None }));
     let (client, mut ev) = AsyncClient::new(opts, 64);
     let limit = Duration::from_millis(req.timeout_ms.unwrap_or(15_000));
     let started = Instant::now();
