@@ -1285,13 +1285,13 @@ function latestPanel(id) {
     const t = h('table.ftab.vartab', h('thead', h('tr', h('th', 'Variable'), h('th', 'Type'), h('th', 'Last value'), h('th', 'Age'), h('th', 'Timestamp'))));
     const tb = h('tbody');
     const openIdx = active.findIndex((r) => r.v.variable === st.open);
-    const limit = st.allRows || st.q ? active.length : Math.max(ROWS, openIdx + 1);
+    const limit = st.allRows || st.q ? active.length : Math.max(ROWS, st.keepOpenRow ? openIdx + 1 : 0);
     active.slice(0, limit).forEach((r) => { tb.append(row(r)); if (st.open === r.v.variable) tb.append(h('tr.chart-row', h('td', { colspan: 5 }, chartFor(r)))); });
-    if (active.length > ROWS && !st.q) tb.append(h('tr.more-row', h('td', { colspan: 5 }, h('button.more', { onclick: () => { st.allRows = !st.allRows; draw(); } }, st.allRows ? 'Show fewer' : `Show ${active.length - limit} more active variable${active.length - limit === 1 ? '' : 's'}`))));
+    if (active.length > ROWS && !st.q) tb.append(h('tr.more-row', h('td', { colspan: 5 }, h('button.more', { onclick: () => { if (limit > ROWS) { st.allRows = false; st.keepOpenRow = false; if (openIdx >= ROWS) st.open = null; } else st.allRows = true; draw(); } }, limit > ROWS ? 'Show fewer' : `Show ${active.length - limit} more active variable${active.length - limit === 1 ? '' : 's'}`))));
     if (!active.length) tb.append(h('tr', h('td.empty-cell', { colspan: 5 }, st.q ? 'No active variable matches.' : `Nothing submitted in the last ${label}.`)));
     if (quiet.length) {
-      const showQ = st.showQuiet || !!st.q || quiet.some((r) => r.v.variable === st.open);
-      tb.append(h('tr.grp.quiet-head', h('td', { colspan: 5 }, h('button.fold-inline', { 'aria-expanded': String(showQ), onclick: () => { st.showQuiet = !showQ; draw(); } },
+      const showQ = st.showQuiet || !!st.q;
+      tb.append(h('tr.grp.quiet-head', h('td', { colspan: 5 }, h('button.fold-inline', { 'aria-expanded': String(showQ), onclick: () => { st.showQuiet = !showQ; if (showQ && quiet.some((r) => r.v.variable === st.open)) st.open = null; draw(); } },
         h('span.fold-chev', icon('chevron')), h('b', `Quiet · ${quiet.length}`), h('span.muted', st.win ? ` no data in the last ${label}` : ' never submitted')))));
       if (showQ) quiet.forEach((r) => { tb.append(row(r)); if (st.open === r.v.variable && r.ts) tb.append(h('tr.chart-row', h('td', { colspan: 5 }, chartFor(r)))); });
     }
@@ -1314,7 +1314,7 @@ function signalGrid(nodeId, rows, st, redraw) {
     const fresh = Date.now() - r.ts < 600e3;
     const spark = h('div.spark');
     const card = h('button.signal', { class: (on ? 'on' : '') + (st.bumped && st.bumped.has(r.v.variable) ? ' bump' : ''), 'aria-pressed': String(on), title: `Chart ${r.v.variable}`,
-      onclick: () => { st.open = on ? null : r.v.variable; redraw(); if (!on) setTimeout(() => { const c = document.querySelector('.chart-row'); c && c.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, 30); } },
+      onclick: () => { st.open = on ? null : r.v.variable; st.keepOpenRow = !on; redraw(); if (!on) setTimeout(() => { const c = document.querySelector('.chart-row'); c && c.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, 30); } },
       h('div.sig-top', h('span.sig-name', r.v.name || r.v.variable), h('span.sig-age', { class: fresh ? 'fresh' : '' }, fresh ? h('span.live-dot') : null, ago(r.ts))),
       h('div.sig-val', val.length > 14 ? val.slice(0, 14) + '…' : val),
       h('div.sig-id', r.v.variable),
@@ -2431,6 +2431,8 @@ PAGES['d-test'] = () => {
 /* ================================================================ platform API explorer (generated from the OpenAPI reference) */
 
 let explorerQuery = '';
+// Search boxes start empty on every profile switch.
+function resetSearches() { nodeQuery = ''; nodeSel = 0; explorerQuery = ''; for (const st of Object.values(opUI)) if (st && typeof st === 'object' && 'q' in st) st.q = ''; }
 const explorerOpen = new Set();
 function schemaFields(op) {
   const props = (op.body && op.body.props) || {}; const req = new Set(op.body.req || []);
@@ -2548,9 +2550,9 @@ PAGES.profiles = () => {
       textCell('deviceId', 'physical device ID', 'UUID the firmware uses', 'for bind', true),
       secretCell('bindingSecret', 'binding secret', 'Node binding key')),
     h('div.prof-bar',
-      h('button.btn', { onclick: () => { const n = DEFAULT_PROFILE(); n.name = `Profile ${S.profiles.length + 1}`; S.profiles.push(n); S.active = n.id; saveState(); renderHead(); go('profiles'); } }, icon('plus'), 'New profile'),
-      h('button.btn', { onclick: () => { const n = { ...JSON.parse(JSON.stringify(p)), id: uid(), name: p.name + ' copy' }; S.profiles.push(n); S.active = n.id; saveState(); renderHead(); go('profiles'); } }, icon('copy'), 'Duplicate'),
-      S.profiles.length > 1 ? h('button.btn.danger', { onclick: (e) => { if (e.currentTarget.dataset.c !== '1') { e.currentTarget.dataset.c = '1'; e.currentTarget.lastChild.textContent = 'Confirm delete'; return; } S.profiles = S.profiles.filter((x) => x !== p); S.active = S.profiles[0].id; saveState(); renderHead(); go('profiles'); } }, icon('trash'), 'Delete profile') : null,
+      h('button.btn', { onclick: () => { const n = DEFAULT_PROFILE(); n.name = `Profile ${S.profiles.length + 1}`; S.profiles.push(n); S.active = n.id; resetSearches(); saveState(); renderHead(); go('profiles'); } }, icon('plus'), 'New profile'),
+      h('button.btn', { onclick: () => { const n = { ...JSON.parse(JSON.stringify(p)), id: uid(), name: p.name + ' copy' }; S.profiles.push(n); S.active = n.id; resetSearches(); saveState(); renderHead(); go('profiles'); } }, icon('copy'), 'Duplicate'),
+      S.profiles.length > 1 ? h('button.btn.danger', { onclick: (e) => { if (e.currentTarget.dataset.c !== '1') { e.currentTarget.dataset.c = '1'; e.currentTarget.lastChild.textContent = 'Confirm delete'; return; } S.profiles = S.profiles.filter((x) => x !== p); S.active = S.profiles[0].id; resetSearches(); saveState(); renderHead(); go('profiles'); } }, icon('trash'), 'Delete profile') : null,
       h('span.saved#savedNote', '')));
 };
 
@@ -2568,7 +2570,7 @@ async function boot() {
   }
   applyTheme(); applyLog(); renderHead(); renderRail(); renderLog(); renderPage();
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { applyTheme(); renderHead(); });
-  $('#profileSel').addEventListener('change', (e) => { S.active = e.target.value; saveState(); renderHead(); renderRail(); renderPage(); });
+  $('#profileSel').addEventListener('change', (e) => { S.active = e.target.value; resetSearches(); saveState(); renderHead(); renderRail(); renderPage(); });
   $('#themeBtn').addEventListener('click', () => { S.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; applyTheme(); renderHead(); saveState(); });
   $('#logBtn').addEventListener('click', () => { S.logOpen = !S.logOpen; applyLog(); renderHead(); saveState(); });
   $('#logClear').addEventListener('click', () => { LOG.length = 0; selectedLog = null; renderLog(); renderRail(); });

@@ -86,6 +86,23 @@ fn describe(e: &ConnectionError) -> (bool, String) {
         ConnectionError::ConnectionRefused(code) => (true, format!("broker refused the connection: {code:?}")),
         other => {
             let s = other.to_string();
+            // The broker answers some CONNECTs with MQTT 5 reason codes, which a 3.1.1 client reports raw.
+            if let Some(code) = s.split("return code: ").nth(1).and_then(|c| c.trim_end_matches(|ch: char| !ch.is_ascii_digit()).parse::<u8>().ok()) {
+                let why = match code {
+                    0x87 => "not authorised",
+                    0x86 => "bad user name or password",
+                    0x85 => "client identifier not valid",
+                    0x88 => "server unavailable",
+                    0x89 => "server busy",
+                    0x8A => "banned",
+                    0x97 => "quota exceeded",
+                    0x9F => "connection rate exceeded: too many connects in a short time, wait a minute and retry",
+                    _ => "",
+                };
+                if !why.is_empty() {
+                    return (matches!(code, 0x85 | 0x86 | 0x87 | 0x8A), format!("broker refused the connection (code {code}): {why}"));
+                }
+            }
             // Anedya closes the socket instead of sending a refusal on bad credentials.
             let closed = s.contains("closed by peer") || s.contains("reset by peer") || s.contains("ConnectionAborted") || s.contains("unexpected eof");
             (closed, s)
