@@ -11,6 +11,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, State};
 
+mod mqtt;
+
 struct Http(reqwest::Client);
 
 #[derive(Deserialize)]
@@ -217,7 +219,8 @@ fn main() {
 
     tauri::Builder::default()
         .manage(Http(client))
-        .invoke_handler(tauri::generate_handler![anedya_call, load_store, save_store, download_asset])
+        .manage(mqtt::Mqtt::default())
+        .invoke_handler(tauri::generate_handler![anedya_call, load_store, save_store, download_asset, mqtt::mqtt_connect, mqtt::mqtt_publish, mqtt::mqtt_disconnect])
         .run(tauri::generate_context!())
         .expect("error while running Anedya Suite");
 }

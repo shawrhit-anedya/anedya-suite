@@ -1188,3 +1188,9 @@ pre.code.logs .ll.new { animation: bump-flash 2.4s var(--ease-out, ease-out); }
 .act .tip { transform: translate(-50%, -100%); z-index: 5; }
 @media (max-width: 760px) { .act-cal { --cell: 9px; --gap: 2px; } .act-facts { min-width: 0; } }
 @media (prefers-reduced-motion: reduce) { .act-grid i { transition: none; } }
+
+/* Device bench transport */
+.bench-bar { margin: 4px 0 6px; }
+.bench-bar .suite-opts { margin: 0 0 6px; }
+.bench-who code { font-size: 12px; }
+#benchMq { display: inline-flex; align-items: center; gap: 8px; margin-left: 4px; vertical-align: middle; }

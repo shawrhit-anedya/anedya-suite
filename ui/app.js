@@ -114,7 +114,7 @@ const clock = (d = new Date()) => d.toTimeString().slice(0, 8);
 /* ================================================================ state */
 
 const DEFAULT_PROFILE = () => ({
-  id: uid(), name: 'Bench board', region: 'ap-in-1', deviceHost: '', platformHost: '',
+  id: uid(), name: 'Bench board', region: 'ap-in-1', deviceHost: '', platformHost: '', mqttHost: '',
   apiKey: '', nodeId: '', connKey: '', deviceId: '', bindingSecret: '',
 });
 let S = { profiles: [DEFAULT_PROFILE()], active: null, theme: 'auto', logOpen: true, values: {}, page: 'dash', nodeFilter: 'all', nodeSort: 'best' };
@@ -126,6 +126,7 @@ let selectedLog = null;
 const prof = () => S.profiles.find((p) => p.id === S.active) || S.profiles[0];
 const devHost = (p = prof()) => p.deviceHost || `device.${p.region || 'ap-in-1'}.anedya.io`;
 const apiHost = (p = prof()) => p.platformHost || `api.${p.region || 'ap-in-1'}.anedya.io`;
+const mqttHost = (p = prof()) => p.mqttHost || `mqtt.${p.region || 'ap-in-1'}.anedya.io`;
 const nodeCache = () => (NODES[prof().id] ||= { syncedAt: 0, list: [], health: {}, healthAt: 0 });
 const nodeById = (id) => nodeCache().list.find((n) => n.nodeid === id);
 
@@ -161,6 +162,46 @@ async function call(target, path, body, meta = {}) {
 }
 const api = (path, body, meta) => call('platform', path, body, meta);
 const dev = (path, body, meta) => call('device', path, body, meta);
+
+/* MQTT, as the Anedya SDK does it: TLS 8883, client ID and username = physical device ID,
+   password = connection key, publish to $anedya/device/{id}/<op>/json, replies on .../response or .../errors. */
+const MQTT_TOPIC = {
+  '/v1/submitData': 'submitdata/json', '/v1/heartbeat': 'heartbeat/json', '/v1/logs/submitLogs': 'logs/submitLogs/json',
+  '/v1/events/submit': 'events/submit/json', '/v1/valuestore/setValue': 'valuestore/setValue/json', '/v1/valuestore/getValue': 'valuestore/getValue/json',
+  '/v1/valuestore/scan': 'valuestore/scan/json', '/v1/valuestore/delete': 'valuestore/delete/json', '/v1/commands/next': 'commands/next/json',
+  '/v1/commands/list': 'commands/list/json', '/v1/commands/updateStatus': 'commands/updateStatus/json', '/v1/ota/next': 'ota/next/json',
+  '/v1/ota/current': 'ota/current/json', '/v1/ota/updateStatus': 'ota/updateStatus/json', '/v1/device/bind': 'bindDevice/json',
+};
+function mqttEntry(path, meta) { return { id: uid(), at: new Date(), target: 'device', transport: 'mqtt', path, section: meta.section || S.page, label: meta.label || path, res: null, json: null, ok: false }; }
+async function mqttConnect(sid, deviceId, secret, meta = {}) {
+  const entry = mqttEntry('mqtt connect', meta);
+  let r;
+  try { r = await invoke('mqtt_connect', { req: { sid, host: mqttHost(), deviceId, secret, timeoutMs: 15000 } }); }
+  catch (e) { r = { ok: false, url: `mqtts://${mqttHost()}:8883`, clientId: deviceId, elapsedMs: 0, refused: false, error: String(e) }; }
+  entry.refused = !!r.refused;
+  entry.res = { method: 'CONNECT', url: r.url, requestHeaders: [['client-id', r.clientId], ['username', r.clientId], ['password', maskSecret(secret)]], requestBody: '',
+    status: r.ok ? 200 : r.refused ? 401 : 0, statusText: r.ok ? 'CONNACK' : r.refused ? 'refused' : '', elapsedMs: r.elapsedMs, responseHeaders: [],
+    responseBody: r.ok ? JSON.stringify({ connected: true, subscribed: [`$anedya/device/${r.clientId}/response`, `$anedya/device/${r.clientId}/errors`] }) : '', error: r.ok ? '' : r.error };
+  entry.json = r.ok ? JSON.parse(entry.res.responseBody) : null;
+  entry.ok = !!r.ok;
+  if (!meta.quiet) pushLog(entry);
+  return entry;
+}
+async function mqttDev(sid, path, body, meta = {}) {
+  const topic = MQTT_TOPIC[path] || path.replace(/^\/v1\//, '') + '/json';
+  const entry = mqttEntry(topic, meta);
+  let r;
+  try { r = await invoke('mqtt_publish', { req: { sid, topic, payload: body, timeoutMs: meta.timeoutMs || 10000 } }); }
+  catch (e) { r = { ok: false, url: `mqtts://${mqttHost()}:8883`, topic, requestBody: JSON.stringify(body), elapsedMs: 0, replyTopic: '', reply: '', error: String(e) }; }
+  try { entry.json = r.reply ? JSON.parse(r.reply) : null; } catch { entry.json = null; }
+  const refused = !!r.replyTopic && (!r.ok || (entry.json && entry.json.success === false));
+  entry.res = { method: 'PUBLISH', url: `${r.url}/${r.topic}`, requestHeaders: [['client-id', r.clientId || ''], ['qos', '0']], requestBody: r.requestBody,
+    status: r.replyTopic ? (refused ? 400 : 200) : 0, statusText: r.replyTopic ? r.replyTopic.split('/').pop() : '', elapsedMs: r.elapsedMs,
+    responseHeaders: r.replyTopic ? [['topic', r.replyTopic]] : [], responseBody: r.reply || '', error: r.error || '' };
+  entry.ok = !r.error && !!r.replyTopic && !refused;
+  if (!meta.quiet) pushLog(entry);
+  return entry;
+}
 function errText(e) {
   if (!e.res) return 'No response';
   if (e.res.error) return e.res.error;
@@ -174,6 +215,55 @@ function pushLog(entry) {
   LOG.unshift(entry); if (LOG.length > 400) LOG.pop();
   renderLog(); renderRail();
 }
+/* Device bench transport: HTTP, or one MQTT session ('bench') that connects on first send
+   and reconnects when the profile's device ID, key or broker changes. */
+const BENCH_MQ = { key: '', ok: false, at: 0, err: '' };
+const benchMqtt = () => S.benchTransport === 'mqtt';
+async function benchConnect(meta = {}) {
+  const p = prof(); const key = `${p.deviceId}|${p.connKey}|${mqttHost(p)}`;
+  if (BENCH_MQ.ok && BENCH_MQ.key === key) return null;
+  const e = await mqttConnect('bench', (p.deviceId || '').trim(), p.connKey, { ...meta, label: 'MQTT connect' });
+  Object.assign(BENCH_MQ, { key, ok: e.ok, at: Date.now(), err: e.ok ? '' : errText(e) });
+  drawBenchStatus();
+  return e.ok ? null : e;
+}
+async function benchDisconnect() { await invoke('mqtt_disconnect', { sid: 'bench' }).catch(() => {}); Object.assign(BENCH_MQ, { ok: false, key: '', err: '' }); drawBenchStatus(); }
+async function benchDev(path, body, meta = {}) {
+  if (!benchMqtt()) return dev(path, body, meta);
+  const p = prof();
+  if (!p.connKey || !(p.deviceId || '').trim()) {
+    const entry = mqttEntry(MQTT_TOPIC[path] || path, meta);
+    entry.res = { method: 'PUBLISH', url: `mqtts://${mqttHost()}:8883`, requestHeaders: [], requestBody: JSON.stringify(body), status: 0, elapsedMs: 0, responseHeaders: [], responseBody: '', error: p.connKey ? 'MQTT needs the physical device ID in the profile (client ID and username).' : 'No connection key in this profile.' };
+    if (!meta.quiet) pushLog(entry);
+    return entry;
+  }
+  const bad = await benchConnect(meta); if (bad) return bad;
+  let e = await mqttDev('bench', path, body, meta);
+  if (!e.ok && /not connected|connection lost|closed/i.test(e.res.error || '')) {
+    BENCH_MQ.ok = false;
+    const again = await benchConnect(meta); if (again) return again;
+    e = await mqttDev('bench', path, body, meta);
+  }
+  return e;
+}
+function benchBar() {
+  const p = prof(); const who = nodeById(p.nodeId); const mq = benchMqtt();
+  const seg = h('div.seg', { role: 'group', 'aria-label': 'Transport' }, [['http', 'HTTP'], ['mqtt', 'MQTT']].map(([k, l]) => h('button', { 'aria-pressed': String((S.benchTransport || 'http') === k), onclick: async () => { if (k !== 'mqtt' && BENCH_MQ.ok) await benchDisconnect(); S.benchTransport = k; saveState(); renderPage(); } }, l)));
+  const name = h('b', who ? who.node_name : p.nodeId ? short(p.nodeId) : 'the node behind this connection key');
+  const line = !p.connKey ? h('span.nomatch', 'No connection key in this profile. Pick a node on the Nodes page and press "Use as bench device", or paste one under Profiles.')
+    : mq ? (p.deviceId ? ['Acting as ', name, ` over mqtts://${mqttHost()}:8883 as client `, h('code', p.deviceId), ' ', h('span#benchMq')] : h('span.nomatch', 'MQTT needs the physical device ID (client ID and username). Add it under Profiles, or use a node from the Nodes page.'))
+    : ['Acting as ', name, ` on ${devHost()}`];
+  const el = h('div.bench-bar', h('div.suite-opts', h('span.k', 'Transport'), seg), h('p.bench-who', line));
+  setTimeout(drawBenchStatus, 0);
+  return el;
+}
+function drawBenchStatus() {
+  const s = $('#benchMq'); if (!s) return; clear(s);
+  if (BENCH_MQ.ok) s.append(h('span.ar.on', h('span.ar-dot'), 'connected'), ' ', h('button.btn.sm', { onclick: benchDisconnect }, 'Disconnect'));
+  else if (BENCH_MQ.err) s.append(h('span.nomatch', `Connect failed: ${BENCH_MQ.err}`));
+  else s.append(h('span.muted', 'connects on the first send'));
+}
+
 function renderLog() {
   const list = clear($('#logList'));
   $('#logCount').textContent = LOG.length ? `${LOG.length}` : '';
@@ -182,7 +272,7 @@ function renderLog() {
     const st = e.res && e.res.status ? e.res.status : 'ERR';
     list.append(h('button.log-row', { class: (e.ok ? '' : 'bad') + (selectedLog === e.id ? ' sel' : ''), onclick: () => { selectedLog = e.id; renderLog(); renderLogDetail(); } },
       h('span.t', clock(e.at)),
-      h('span.p', h('span.tg', e.target === 'device' ? 'dev ' : 'api '), e.path.replace('/v1', '')),
+      h('span.p', h('span.tg', e.transport === 'mqtt' ? 'mqtt ' : e.target === 'device' ? 'dev ' : 'api '), e.path.replace('/v1', '')),
       h('span.s', st),
       h('span.ms', e.res ? `${e.res.elapsedMs}ms` : '')));
   }
@@ -196,7 +286,7 @@ function renderLogDetail() {
     h('pre.code', { html: jsonHtml(tryPretty(e.res.requestBody)) }),
     h('h3', `Response · ${e.res.status || 'no response'} · ${e.res.elapsedMs} ms`),
     h('pre.code', { html: e.res.error ? esc(e.res.error) : jsonHtml(tryPretty(e.res.responseBody)) }),
-    h('div.actions', h('button.btn.sm', { onclick: () => copy(curlOf(e.res), 'curl command copied') }, icon('copy'), 'curl'),
+    h('div.actions', h('button.btn.sm', { onclick: () => copy(curlOf(e.res), e.transport === 'mqtt' ? 'mosquitto_pub command copied' : 'curl command copied') }, icon('copy'), e.transport === 'mqtt' ? 'mosquitto_pub' : 'curl'),
       h('button.btn.sm', { onclick: () => copy(cString(e.res.requestBody), 'C string copied') }, icon('copy'), 'C string')));
 }
 
@@ -209,6 +299,11 @@ function jsonHtml(s) {
 }
 function maskSecret(v) { if (!v) return v; const raw = v.replace(/^Bearer /, ''); const pre = v.startsWith('Bearer ') ? 'Bearer ' : ''; return raw.length <= 10 ? pre + '••••' : pre + raw.slice(0, 4) + '••••' + raw.slice(-4); }
 function curlOf(r) {
+  if (r.method === 'PUBLISH' || r.method === 'CONNECT') {
+    const m = /^mqtts:\/\/([^:/]+):(\d+)\/?(.*)$/.exec(r.url || '') || [];
+    const id = ((r.requestHeaders || []).find(([k]) => k === 'client-id') || [])[1] || '<device id>';
+    return `mosquitto_pub -h ${m[1]} -p ${m[2] || 8883} --capath /etc/ssl/certs -i '${id}' -u '${id}' -P '<connection key>' -q 0 \\\n  -t '${m[3] || ''}' -m '${String(r.requestBody || '').replace(/'/g, "'\\''")}'`;
+  }
   const hs = (r.requestHeaders || []).map(([k, v]) => `  -H '${k}: ${v}'`).join(' \\\n');
   return `curl -X ${r.method} '${r.url}' \\\n${hs}${r.requestBody ? ` \\\n  -d '${r.requestBody.replace(/'/g, "'\\''")}'` : ''}`;
 }
@@ -328,7 +423,7 @@ const opUI = {};
 function opBlock(def) {
   const ui = (opUI[def.id] ||= { mode: 'map', last: null });
   const el = h('section.op', { id: 'op-' + def.id });
-  const head = h('div.op-head', h('span.n', def.n || ''), h('h3', def.title), h('span.route', h('span.verb', 'POST'), h('code', def.path)));
+  const head = h('div.op-head', h('span.n', def.n || ''), h('h3', def.title), (def.target === 'device' && benchMqtt() ? h('span.route', h('span.verb', 'PUB'), h('code', MQTT_TOPIC[def.path] || def.path)) : h('span.route', h('span.verb', 'POST'), h('code', def.path))));
   el.append(head);
   if (def.note) el.append(h('p.op-note', def.note));
   const area = h('div'); el.append(area);
@@ -347,7 +442,7 @@ function opBlock(def) {
     let body;
     try { body = buildBody(); raw.classList.remove('bad'); } catch (e) { raw.classList.add('bad'); toast('Body is not valid JSON: ' + e.message); return; }
     sendBtn.classList.add('busy'); sendBtn.disabled = true;
-    const entry = await call(def.target, def.path, body, { label: def.title });
+    const entry = def.target === 'device' ? await benchDev(def.path, body, { label: def.title }) : await call(def.target, def.path, body, { label: def.title });
     sendBtn.classList.remove('busy'); sendBtn.disabled = false;
     ui.last = entry; drawOut();
     if (def.after && entry.ok) { try { def.after(entry.json, entry, extra); } catch (e) { console.error(e); } }
@@ -413,7 +508,7 @@ function rangeToggle(list, idx, last, on, set, keyOf) {
 const PAGES = {};
 const RAIL = [
   { group: 'Command centre', items: [['dash', 'Overview'], ['nodes', 'Nodes'], ['vs-global', 'Global ValueStore'], ['vs-node', 'Node ValueStore'], ['commands', 'Commands'], ['ota', 'OTA & assets'], ['variables', 'Variables']] },
-  { group: 'Device bench', items: [['d-bind', 'Bind device'], ['d-data', 'Submit data'], ['d-logs', 'Logs & events'], ['d-hb', 'Heartbeat'], ['d-ota', 'OTA client'], ['d-cmd', 'Command client'], ['d-vs', 'ValueStore client'], ['d-sim', 'Telemetry loop'], ['d-test', 'HTTP test suite']] },
+  { group: 'Device bench', items: [['d-bind', 'Bind device'], ['d-data', 'Submit data'], ['d-logs', 'Logs & events'], ['d-hb', 'Heartbeat'], ['d-ota', 'OTA client'], ['d-cmd', 'Command client'], ['d-vs', 'ValueStore client'], ['d-sim', 'Telemetry loop'], ['d-test', 'Device test suite']] },
   { group: 'Reference', items: [['explorer', 'Platform API'], ['raw', 'Raw request'], ['profiles', 'Profiles & keys']] },
 ];
 const PAGE_GROUP = {}; RAIL.forEach((g) => g.items.forEach(([id]) => PAGE_GROUP[id] = g.group));
@@ -1992,10 +2087,8 @@ async function downloadAsset(url, name, checksum, size, into) {
 
 function devicePage(id, title, desc, ops) {
   const n = secNo(id);
-  const p = prof();
-  const who = nodeById(p.nodeId);
   return h('div', ...pageHead(id, title, desc),
-    h('p.bench-who', p.connKey ? ['Acting as ', h('b', who ? who.node_name : p.nodeId ? short(p.nodeId) : 'the node behind this connection key'), ` on ${devHost()}`] : h('span.nomatch', 'No connection key in this profile. Pick a node on the Nodes page and press "Use as bench device", or paste one under Profiles.')),
+    benchBar(),
     ops.map((o, i) => opBlock({ ...o, n: `${n}.${i + 1}`, target: 'device' })));
 }
 PAGES['d-bind'] = () => devicePage('d-bind', 'Bind device', 'First call a fresh device makes: ties its physical device ID to the node using the node\'s binding secret.', [
@@ -2036,7 +2129,7 @@ PAGES['d-ota'] = () => devicePage('d-ota', 'OTA client', 'Walk the firmware upda
   { id: 'd.otastatus', title: 'Update deployment status', path: '/v1/ota/updateStatus', fields: [{ k: 'deploymentId', req: true, wide: true, hint: 'Filled from the last ota/next' }, { k: 'status', t: 'sel', opts: ['start', 'success', 'failure', 'skipped'], def: 'start' }],
     build: (v) => ({ deploymentId: v.deploymentId, status: v.status }) }]);
 async function reportOta(deploymentId, status) {
-  const e = await dev('/v1/ota/updateStatus', { deploymentId, status }, { section: 'd-ota' });
+  const e = await benchDev('/v1/ota/updateStatus', { deploymentId, status }, { section: 'd-ota' });
   toast(e.ok ? `Reported ${status}` : errText(e));
 }
 PAGES['d-cmd'] = () => devicePage('d-cmd', 'Command client', 'Fetch commands the way a polling device does, then acknowledge them.', [
@@ -2069,8 +2162,8 @@ async function simTick() {
   const v = vals('d.sim'); const t = (Date.now() - SIM.t0) / 1000; const now = Date.now();
   const data = (v.rows || []).filter((r) => r.variable).map((r) => ({ variable: r.variable, value: simValue(r, t), timestamp: now }));
   SIM.tick++;
-  if (data.length) { const e = await dev('/v1/submitData', { data }, { section: 'd-sim' }); SIM.sent++; e.ok ? SIM.ok++ : SIM.fail++; SIM.last = e; }
-  if (v.heartbeat && SIM.tick % Math.max(1, Number(v.hbEvery || 1)) === 0) await dev('/v1/heartbeat', {}, { section: 'd-sim', quiet: true });
+  if (data.length) { const e = await benchDev('/v1/submitData', { data }, { section: 'd-sim' }); SIM.sent++; e.ok ? SIM.ok++ : SIM.fail++; SIM.last = e; }
+  if (v.heartbeat && SIM.tick % Math.max(1, Number(v.hbEvery || 1)) === 0) await benchDev('/v1/heartbeat', {}, { section: 'd-sim', quiet: true });
   if (S.page === 'd-sim') drawSimStats();
 }
 function drawSimStats() {
@@ -2096,9 +2189,9 @@ PAGES['d-sim'] = () => {
   setTimeout(drawSimStats, 0);
   return el;
 };
-function devicePageWho() { const p = prof(); const who = nodeById(p.nodeId); return h('p.bench-who', p.connKey ? ['Acting as ', h('b', who ? who.node_name : short(p.nodeId) || 'this connection key'), ` on ${devHost()}`] : h('span.nomatch', 'No connection key in this profile.')); }
+function devicePageWho() { return benchBar(); }
 
-/* ================================================================ HTTP submission test suite */
+/* ================================================================ device submission test suite (HTTP or MQTT) */
 
 const SUITE_GROUPS = [
   ['auth', 'Authentication', true],
@@ -2121,9 +2214,25 @@ function suiteTests(cfg) {
   const T = [];
   const simple = (g, name, expect, path, body, opts = {}) => T.push({ g, name, expect, path, body, ...opts });
 
-  simple('auth', 'Heartbeat with the profile connection key', 'accept', '/v1/heartbeat', () => ({}));
-  simple('auth', 'Wrong connection key is refused', 'reject', '/v1/heartbeat', () => ({}), { secret: BAD_KEY });
-  simple('auth', 'Submit data with a wrong key is refused', 'reject', '/v1/submitData', () => ({ data: [pt(val())] }), { secret: BAD_KEY });
+  if (cfg.mqtt) {
+    T.push({ g: 'auth', name: 'Connect over TLS with the profile connection key', expect: 'accept', connect: true, run: async (ctx) => {
+      const e = await mqttConnect('suite', cfg.deviceId, prof().connKey, ctx.meta);
+      TS.mqttDown = !e.ok;
+      return { status: e.ok ? 'pass' : 'fail', e, note: e.ok ? `Connected and subscribed as ${cfg.deviceId} in ${e.res.elapsedMs} ms` : errText(e) };
+    } });
+    T.push({ g: 'auth', name: 'Connect with a wrong connection key is refused', expect: 'reject', connect: true, run: async (ctx) => {
+      const e = await mqttConnect('suite-bad', cfg.deviceId, BAD_KEY, ctx.meta);
+      invoke('mqtt_disconnect', { sid: 'suite-bad' }).catch(() => {});
+      if (e.ok) return { status: 'fail', e, note: 'Connected with a wrong key' };
+      // Anedya may drop the socket instead of answering CONNACK; that still counts once the right key connects.
+      return { status: e.refused || !TS.mqttDown ? 'pass' : 'fail', e, note: `Refused: ${errText(e)}` };
+    } });
+    simple('auth', 'Heartbeat over the connection', 'accept', '/v1/heartbeat', () => ({}));
+  } else {
+    simple('auth', 'Heartbeat with the profile connection key', 'accept', '/v1/heartbeat', () => ({}));
+    simple('auth', 'Wrong connection key is refused', 'reject', '/v1/heartbeat', () => ({}), { secret: BAD_KEY });
+    simple('auth', 'Submit data with a wrong key is refused', 'reject', '/v1/submitData', () => ({ data: [pt(val())] }), { secret: BAD_KEY });
+  }
 
   simple('data', 'One float point, timestamp in ms', 'accept', '/v1/submitData', () => ({ data: [pt(val())] }));
   simple('data', 'Timestamp 0 (server assigns the time)', 'probe', '/v1/submitData', () => ({ data: [pt(val(), 0)] }));
@@ -2188,7 +2297,7 @@ function suiteTests(cfg) {
     const note = ms.length ? `min ${Math.min(...ms)} · p50 ${pct(ms, 50)} · p95 ${pct(ms, 95)} · max ${Math.max(...ms)} ms` : 'No request accepted';
     return { status: bad ? 'fail' : 'pass', e: last, ms: pct(ms, 50), note: bad ? `${bad} of ${cfg.n} refused. ${note}` : note };
   } });
-  T.push({ g: 'perf', name: '5 submits in parallel', expect: 'accept', run: async (ctx) => {
+  T.push({ g: 'perf', name: cfg.mqtt ? '5 publishes in flight at once' : '5 submits in parallel', expect: 'accept', run: async (ctx) => {
     const t = Date.now();
     const es = await Promise.all(Array.from({ length: 5 }, (_, i) => ctx.dev('/v1/submitData', { data: [pt(val(), Date.now() - i)] })));
     const bad = es.filter((e) => !e.ok);
@@ -2205,27 +2314,31 @@ function suiteTests(cfg) {
 
 async function runSuite() {
   const v = vals('d.test'); const p = prof();
-  const cfg = { floatVar: (v.floatVar || '').trim(), strVar: (v.strVar || '').trim(), geoVar: (v.geoVar || '').trim(), n: Math.min(100, Math.max(1, Number(v.n) || 10)) };
+  const mq = v.transport === 'mqtt';
+  const cfg = { floatVar: (v.floatVar || '').trim(), strVar: (v.strVar || '').trim(), geoVar: (v.geoVar || '').trim(), n: Math.min(100, Math.max(1, Number(v.n) || 10)), mqtt: mq, deviceId: (v.deviceId || p.deviceId || '').trim() };
   if (!p.connKey) { toast('Set a connection key first'); return; }
+  if (mq && !cfg.deviceId) { toast('MQTT needs the physical device ID (client ID)'); return; }
   if (!cfg.floatVar) { toast('Pick a float variable to test with'); return; }
   const groups = v.groups || {};
   const tests = suiteTests(cfg).filter((t) => groups[t.g]);
   if (!tests.length) { toast('Turn on at least one group'); return; }
-  Object.assign(TS, { running: true, stop: false, results: tests.map((t) => ({ t, status: 'queued' })), startedAt: Date.now(), endedAt: 0, done: 0, total: tests.length });
+  Object.assign(TS, { transport: mq ? 'mqtt' : 'http', mqttDown: false, running: true, stop: false, results: tests.map((t) => ({ t, status: 'queued' })), startedAt: Date.now(), endedAt: 0, done: 0, total: tests.length });
   drawSuite(); renderRail();
   for (const r of TS.results) {
     if (TS.stop) { r.status = 'skip'; r.note = 'Stopped'; continue; }
     const t = r.t;
     r.status = 'running'; drawSuite();
-    const ctx = { t0: Date.now(), nodeId: p.nodeId,
-      dev: (path, body) => call('device', path, body, { section: 'd-test', label: t.name }),
+    const meta = { section: 'd-test', label: t.name };
+    const ctx = { t0: Date.now(), nodeId: p.nodeId, meta,
+      dev: (path, body) => mq ? mqttDev('suite', path, body, meta) : call('device', path, body, meta),
       api: (path, body) => call('platform', path, body, { section: 'd-test', label: t.name }) };
     try {
       if (t.needs) Object.assign(r, { status: 'skip', note: t.needs });
+      else if (mq && TS.mqttDown && !t.connect) Object.assign(r, { status: 'skip', note: 'Not connected to the MQTT broker' });
       else if (t.platform && !(p.apiKey && p.nodeId)) Object.assign(r, { status: 'skip', note: 'Needs an API key and node ID in the profile' });
       else if (t.run) Object.assign(r, await t.run(ctx));
       else {
-        const e = await call('device', t.path, t.body(), { section: 'd-test', label: t.name, secret: t.secret });
+        const e = mq ? await mqttDev('suite', t.path, t.body(), meta) : await call('device', t.path, t.body(), { ...meta, secret: t.secret });
         const reason = errText(e);
         r.e = e; r.ms = e.res && e.res.elapsedMs;
         if (t.expect === 'probe') Object.assign(r, { status: 'info', note: e.ok ? 'Accepted' : `Refused: ${reason}` });
@@ -2236,6 +2349,7 @@ async function runSuite() {
     if (r.e && r.ms == null) r.ms = r.e.res && r.e.res.elapsedMs;
     TS.done++; drawSuite();
   }
+  if (mq) invoke('mqtt_disconnect', { sid: 'suite' }).catch(() => {});
   TS.running = false; TS.endedAt = Date.now();
   drawSuite(); renderRail();
   const c = suiteCounts(); toast(`Suite finished: ${c.pass} passed, ${c.fail} failed`);
@@ -2245,9 +2359,10 @@ const SUITE_LABEL = { pass: 'Pass', fail: 'Fail', info: 'Info', skip: 'Skipped',
 const EXPECT_LABEL = { accept: 'Accepted', reject: 'Refused', probe: 'Observe' };
 function suiteReport() {
   const p = prof(); const c = suiteCounts();
-  const lines = [`# Anedya HTTP submission test`, '', `Host: ${devHost()}  `, `Node: ${p.nodeId || 'unknown'}  `, `Run: ${new Date(TS.startedAt).toISOString()}  `, `Result: ${c.pass} pass, ${c.fail} fail, ${c.info} info, ${c.skip} skipped`, '',
-    '| # | Group | Test | Expected | Result | HTTP | ms | Detail |', '|---|---|---|---|---|---|---|---|'];
-  TS.results.forEach((r, i) => lines.push(`| ${i + 1} | ${SUITE_GROUPS.find((g) => g[0] === r.t.g)[1]} | ${r.t.name} | ${EXPECT_LABEL[r.t.expect]} | ${SUITE_LABEL[r.status]} | ${r.e && r.e.res ? r.e.res.status || 'ERR' : ''} | ${r.ms ?? ''} | ${String(r.note || '').replace(/\|/g, '\\|')} |`));
+  const mq = TS.transport === 'mqtt';
+  const lines = [`# Anedya device submission test (${mq ? 'MQTT' : 'HTTP'})`, '', `Host: ${mq ? `mqtts://${mqttHost()}:8883` : devHost()}  `, ...(mq ? [`Client ID: ${(vals('d.test').deviceId || p.deviceId || '')}  `] : []), `Node: ${p.nodeId || 'unknown'}  `, `Run: ${new Date(TS.startedAt).toISOString()}  `, `Result: ${c.pass} pass, ${c.fail} fail, ${c.info} info, ${c.skip} skipped`, '',
+    `| # | Group | Test | Expected | Result | ${mq ? 'Reply' : 'HTTP'} | ms | Detail |`, '|---|---|---|---|---|---|---|---|'];
+  TS.results.forEach((r, i) => lines.push(`| ${i + 1} | ${SUITE_GROUPS.find((g) => g[0] === r.t.g)[1]} | ${r.t.name} | ${EXPECT_LABEL[r.t.expect]} | ${SUITE_LABEL[r.status]} | ${r.e && r.e.res ? (mq ? r.e.res.statusText || 'none' : r.e.res.status || 'ERR') : ''} | ${r.ms ?? ''} | ${String(r.note || '').replace(/\|/g, '\\|')} |`));
   return lines.join('\n');
 }
 function showInLog(e) { if (!e) return; selectedLog = e.id; if (!S.logOpen) { S.logOpen = true; applyLog(); renderHead(); saveState(); } renderLog(); }
@@ -2272,17 +2387,19 @@ function drawSuite() {
       h('td.nm', r.t.name),
       h('td.ex', EXPECT_LABEL[r.t.expect]),
       h('td', h('span.res', { class: r.status }, SUITE_LABEL[r.status])),
-      h('td.mono', r.e && r.e.res ? `${r.e.res.status || 'ERR'}${r.ms != null ? ` · ${r.ms} ms` : ''}` : r.ms != null ? `${r.ms} ms` : ''),
+      h('td.mono', r.e && r.e.res ? `${(r.e.transport === 'mqtt' ? r.e.res.statusText || 'no reply' : r.e.res.status) || 'ERR'}${r.ms != null ? ` · ${r.ms} ms` : ''}` : r.ms != null ? `${r.ms} ms` : ''),
       h('td.det', r.note || '')));
   });
-  box.append(h('table.stab', h('thead', h('tr', h('th', '#'), h('th', 'Test'), h('th', 'Expected'), h('th', 'Result'), h('th', 'HTTP'), h('th', 'Detail'))), tb));
+  box.append(h('table.stab', h('thead', h('tr', h('th', '#'), h('th', 'Test'), h('th', 'Expected'), h('th', 'Result'), h('th', TS.transport === 'mqtt' ? 'Reply' : 'HTTP'), h('th', 'Detail'))), tb));
   if (!TS.running) box.append(h('div.actions', h('button.btn.sm', { onclick: () => copy(suiteReport(), 'Report copied as Markdown') }, icon('copy'), 'Copy report'),
-    h('button.btn.sm', { onclick: () => copy(JSON.stringify(TS.results.map((r) => ({ group: r.t.g, test: r.t.name, expected: r.t.expect, result: r.status, http: r.e && r.e.res ? r.e.res.status : null, ms: r.ms ?? null, detail: r.note || '', request: r.e && r.e.res ? r.e.res.requestBody : null, response: r.e && r.e.res ? r.e.res.responseBody : null })), null, 2), 'Results copied as JSON') }, icon('copy'), 'Copy JSON')));
+    h('button.btn.sm', { onclick: () => copy(JSON.stringify(TS.results.map((r) => ({ group: r.t.g, test: r.t.name, expected: r.t.expect, result: r.status, transport: TS.transport, status: r.e && r.e.res ? (r.e.transport === 'mqtt' ? r.e.res.statusText || null : r.e.res.status) : null, ms: r.ms ?? null, detail: r.note || '', request: r.e && r.e.res ? r.e.res.requestBody : null, response: r.e && r.e.res ? r.e.res.responseBody : null })), null, 2), 'Results copied as JSON') }, icon('copy'), 'Copy JSON')));
 }
 PAGES['d-test'] = () => {
   const v = vals('d.test');
   v.groups ||= Object.fromEntries(SUITE_GROUPS.map(([k, , on]) => [k, on]));
   v.n ??= '10';
+  v.transport ||= 'http';
+  const mq = v.transport === 'mqtt';
   const known = VARS[prof().id] || [];
   if (!v.floatVar && known.length) { v.floatVar = (known.find((x) => /float|number/i.test(x.type)) || {}).variable || ''; v.strVar ??= (known.find((x) => /string/i.test(x.type)) || {}).variable || ''; v.geoVar ??= (known.find((x) => /geo/i.test(x.type)) || {}).variable || ''; }
   if (!known.length && prof().apiKey) getVariables().then(() => { if (S.page === 'd-test' && !v.floatVar) renderPage(); }).catch(() => {});
@@ -2292,11 +2409,17 @@ PAGES['d-test'] = () => {
     { k: 'floatVar', label: 'float variable', req: true, ph: 'temperature', hint: 'Every data test writes to this variable' },
     { k: 'strVar', label: 'string variable', ph: 'optional' },
     { k: 'geoVar', label: 'geo variable', ph: 'optional' },
-    { k: 'n', label: 'latency samples', t: 'num', cap: 'requests' }]);
-  for (const inp of fm.querySelectorAll('input[type=text]')) if (!inp.inputMode) inp.setAttribute('list', 'suiteVars');
+    { k: 'n', label: 'latency samples', t: 'num', cap: mq ? 'publishes' : 'requests' },
+    ...(mq ? [{ k: 'deviceId', label: 'device ID', req: true, from: 'deviceId', hint: 'Physical device ID: the MQTT client ID and username' }] : [])]);
+  for (const k of ['floatVar', 'strVar', 'geoVar']) { const inp = fm.querySelectorAll('.cell')[['floatVar', 'strVar', 'geoVar'].indexOf(k)]?.querySelector('input'); if (inp) inp.setAttribute('list', 'suiteVars'); }
+  const seg = h('div.seg', { role: 'group', 'aria-label': 'Transport' }, [['http', 'HTTP'], ['mqtt', 'MQTT']].map(([k, l]) => h('button', { 'aria-pressed': String(v.transport === k), disabled: TS.running, onclick: () => { v.transport = k; saveState(); renderPage(); } }, l)));
+  const who = mq ? h('p.bench-who', prof().connKey ? ['Connecting as ', h('b', v.deviceId || prof().deviceId || 'no device ID'), ` to mqtts://${mqttHost()}:8883`] : h('span.nomatch', 'No connection key in this profile.')) : h('p.bench-who', prof().connKey ? ['Acting as ', h('b', (nodeById(prof().nodeId) || {}).node_name || short(prof().nodeId) || 'this connection key'), ` on ${devHost()}`] : h('span.nomatch', 'No connection key in this profile.'));
   const run = h('button.btn.primary', { onclick: () => { if (TS.running) { TS.stop = true; run.disabled = true; return; } runSuite().then(() => { if (S.page === 'd-test') renderPage(); }); renderPage(); } }, icon(TS.running ? 'stop' : 'play'), TS.running ? 'Stop' : 'Run suite');
-  const el = h('div', ...pageHead('d-test', 'HTTP test suite', 'Runs the device HTTP API through a fixed set of checks: authentication, data, logs and events, malformed input, round trip through the platform API, and latency. Each request lands in the call log; click a result to see its exact bytes.'),
-    devicePageWho(),
+  const el = h('div', ...pageHead('d-test', 'Device test suite', mq
+      ? 'Runs device submissions over MQTT the way the Anedya SDK does: TLS on port 8883, the physical device ID as client ID and username, the connection key as password. Each publish carries a reqId and waits for its reply on the response or errors topic. Same checks as HTTP: authentication, data, logs and events, malformed input, round trip through the platform API, and latency.'
+      : 'Runs the device HTTP API through a fixed set of checks: authentication, data, logs and events, malformed input, round trip through the platform API, and latency. Each request lands in the call log; click a result to see its exact bytes.'),
+    h('div.suite-opts', h('span.k', 'Transport'), seg),
+    who,
     h('p.suite-warn', 'The suite writes real points and logs to this node. Run it against a test node, not one whose data matters. Timestamp edge cases are off by default because a future timestamp hides newer values in data/latest for an hour.'),
     dl, fm, h('div.suite-opts', h('span.k', 'Groups'), groups),
     h('div.actions', run, TS.running ? h('span.muted', 'Running…') : null),
@@ -2417,6 +2540,7 @@ PAGES.profiles = () => {
       textCell('region', 'region', 'ap-in-1', 'default ap-in-1'),
       textCell('deviceHost', 'device host', devHost(), 'override'),
       textCell('platformHost', 'platform host', apiHost(), 'override'),
+      textCell('mqttHost', 'MQTT broker', mqttHost(), 'override, port 8883'),
       secretCell('apiKey', 'API key', 'Platform API key from Project > API keys'),
       secretCell('connKey', 'connection key', 'Node connection key'),
       textCell('projectId', 'project ID', 'UUID from Project settings', 'for global ValueStore', true),
@@ -2543,6 +2667,25 @@ const Mock = {
     if (cmd === 'anedya_call') {
       const r = args.req; const [status, resp] = r.target === 'device' ? this.device(r.path, r.body || {}, r.secret) : [200, this.respond(r.path, r.body)];
       return { method: 'POST', url: `https://${r.host}${r.path}`, requestHeaders: [['Content-Type', 'application/json'], ['Authorization', r.target === 'device' ? r.secret : 'Bearer ' + r.secret]], requestBody: JSON.stringify(r.body), status, statusText: status === 200 ? 'OK' : 'Error', elapsedMs: 90 + Math.floor(Math.random() * 120), responseHeaders: [], responseBody: JSON.stringify(resp), error: '' };
+    }
+    if (cmd === 'mqtt_connect') {
+      const r = args.req; const url = `mqtts://${r.host}:8883`;
+      if (!r.deviceId) return { ok: false, url, clientId: '', elapsedMs: 0, refused: false, error: 'No physical device ID in the profile' };
+      if (/wrong/.test(r.secret)) return { ok: false, url, clientId: r.deviceId, elapsedMs: 140, refused: true, error: 'broker refused the connection: NotAuthorized' };
+      (this.mq ||= {})[r.sid] = { url, id: r.deviceId, secret: r.secret };
+      return { ok: true, url, clientId: r.deviceId, elapsedMs: 260 + Math.floor(Math.random() * 180), refused: false, error: '' };
+    }
+    if (cmd === 'mqtt_disconnect') { if (this.mq) delete this.mq[args.sid]; return null; }
+    if (cmd === 'mqtt_publish') {
+      const r = args.req; const ses = (this.mq || {})[r.sid];
+      if (!ses) return { ok: false, url: '', clientId: '', topic: r.topic, reqId: '', requestBody: JSON.stringify(r.payload), elapsedMs: 0, replyTopic: '', reply: '', error: 'MQTT session is not connected' };
+      const reqId = r.payload.reqId || Math.random().toString(16).slice(2, 10); const payload = { ...r.payload, reqId };
+      const path = Object.keys(MQTT_TOPIC).find((k) => MQTT_TOPIC[k] === r.topic) || '/v1/' + r.topic.replace(/\/json$/, '');
+      const { reqId: _, ...body } = payload;
+      const [status, resp] = this.device(path, body, ses.secret);
+      const pre = `$anedya/device/${ses.id}/`;
+      return { ok: status === 200, url: ses.url, clientId: ses.id, topic: pre + r.topic, reqId, requestBody: JSON.stringify(payload), elapsedMs: 40 + Math.floor(Math.random() * 60),
+        replyTopic: pre + (status === 200 ? 'response' : 'errors'), reply: JSON.stringify({ reqId, success: status === 200, error: resp.error || '', errCode: status === 200 ? 0 : 4001 }), error: '' };
     }
     throw new Error('preview: ' + cmd);
   },
