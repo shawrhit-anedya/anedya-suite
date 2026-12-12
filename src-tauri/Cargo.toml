@@ -1,6 +1,6 @@
 [package]
 name = "anedya-suite"
-version = "0.1.11"
+version = "1.0.0"
 edition = "2021"
 description = "Local Anedya test bench for embedded engineers"
 

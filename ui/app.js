@@ -1573,6 +1573,16 @@ function timeLabel(t, span) {
   return `${d.toLocaleString('en', { month: 'short' })} ${d.getDate()}${span < 10 * 864e5 ? ' ' + p(d.getHours()) + ':00' : ''}`;
 }
 
+/* Notes on global ValueStore namespaces and keys. They live in the profile, on this computer only. */
+const noteId = (ns, key) => JSON.stringify(key == null ? [ns] : [ns, key]);
+const gNotes = () => prof().vsNotes || {};
+const gNote = (ns, key) => gNotes()[noteId(ns, key)] || '';
+function setGNote(id, text) {
+  const notes = (prof().vsNotes ||= {}); const t = text.trim();
+  if (t) notes[id] = t; else delete notes[id];
+  saveState();
+}
+
 /* ValueStore browser: {scope: 'global'|'node', id?, fixed?} */
 function vsBrowser(opts) {
   const box = h('div.vs');
@@ -1580,10 +1590,9 @@ function vsBrowser(opts) {
   const tableBox = h('div');
   const rkey = (r) => `${r.namespace.id}/${r.key}`;
   const selKey = `vs-${opts.scope}-${opts.id || 'all'}`;
-  const filterIn = h('input.filter', { type: 'search', placeholder: opts.scope === 'global' ? 'Filter by key' : 'Filter by node name, description or key', oninput: (e) => { st.filter = e.target.value.toLowerCase(); draw(); } });
-  // Anedya's scan always needs a namespace id, so we scan one namespace at a time:
-  // one node (cockpit), every cached node (node scope) or the saved global namespaces.
-  const nsIds = () => opts.fixed ? [opts.id] : opts.scope === 'node' ? nodeCache().list.map((n) => n.nodeid) : globalNs();
+  const filterIn = h('input.filter', { type: 'search', placeholder: opts.scope === 'global' ? 'Filter by namespace, key or note' : 'Filter by node name, description or key', oninput: (e) => { st.filter = e.target.value.toLowerCase(); draw(); } });
+  // Node keys are scanned one namespace at a time: one node (cockpit) or every cached node.
+  const nsIds = () => opts.fixed ? [opts.id] : nodeCache().list.map((n) => n.nodeid);
   const scanOne = async (id, loud) => {
     const out = [];
     for (let offset = 0, guard = 0; guard < 50; guard++) {
@@ -1594,7 +1603,58 @@ function vsBrowser(opts) {
     }
     return { rows: out };
   };
+  // An unfiltered scan sorted by namespace returns every global key first, then the node
+  // keys, so we keep the global rows and stop at the first page that reaches node keys.
+  const scanGlobal = async () => {
+    const out = [];
+    for (let offset = 0; ;) {
+      const e = await api('/v1/valuestore/scan', { orderby: 'namespace', order: 'asc', offset }, { section: 'vs-global', quiet: offset > 0 });
+      if (!e.ok) return { error: errText(e), rows: out };
+      const d = e.json.data || [];
+      const g = d.filter((x) => x.namespace && x.namespace.scope === 'global');
+      out.push(...g); offset += d.length;
+      if (!d.length || g.length < d.length || offset >= (e.json.totalCount ?? 0)) return { rows: out };
+    }
+  };
+  const isGlobal = opts.scope === 'global';
+  const squash = (t) => t.toLowerCase().replace(/\s+/g, ' ');
+  const notesOf = (r) => isGlobal ? squash(`${gNote(r.namespace.id)} ${gNote(r.namespace.id, r.key)}`) : '';
+  const noteBtn = (ns, key) => {
+    const id = noteId(ns, key); const has = !!gNotes()[id];
+    return h('button.btn.sm.ghost', { 'aria-label': `${has ? 'Edit' : 'Add'} note for ${key == null ? `namespace ${ns}` : key}`, onclick: (e) => {
+      e.stopPropagation(); st.note = st.note && st.note.id === id ? null : { id, text: gNotes()[id] || '', focus: true }; draw();
+    } }, has ? 'Edit note' : 'Add note');
+  };
+  const noteText = (t) => t ? h('div.vs-note', t) : null;
+  const noteRow = (id, span) => {
+    if (!st.note || st.note.id !== id) return null;
+    const n = st.note;
+    const save = () => { setGNote(id, n.text); st.note = null; draw(); toast(n.text.trim() ? 'Note saved' : 'Note removed'); };
+    const ta = h('textarea.raw-json.note-in', { value: n.text, placeholder: 'What this is for, who changes it, safe values…', 'aria-label': 'Note', oninput: (e) => { n.text = e.target.value; },
+      onkeydown: (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); } else if (e.key === 'Escape') { e.stopPropagation(); st.note = null; draw(); } } });
+    if (n.focus) { n.focus = false; setTimeout(() => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 0); }
+    return h('tr.val', h('td', { colspan: span }, h('div.val-edit', ta, h('div.actions',
+      h('button.btn.primary.sm', { onclick: save }, 'Save note'), h('button.btn.sm', { onclick: () => { st.note = null; draw(); } }, 'Cancel'),
+      h('span.muted.note-hint', 'Saved on this computer only. Clear the text to remove the note.')))));
+  };
+  // Notes whose namespace or key is gone stay visible, so nothing written is lost silently.
+  const drawStrayNotes = () => {
+    if (!isGlobal || !st.loaded || (st.errors && st.errors.length)) return;
+    const live = new Set(st.rows.flatMap((r) => [noteId(r.namespace.id), noteId(r.namespace.id, r.key)]));
+    const stray = Object.entries(gNotes()).filter(([id, t]) => !live.has(id) && (!st.filter || squash(`${JSON.parse(id).join(' ')} ${t}`).includes(squash(st.filter))));
+    if (!stray.length) return;
+    tableBox.append(h('div.stray', h('h4', 'Notes for keys that no longer exist'), stray.map(([id, t]) => h('div.stray-row',
+      h('div', h('code', JSON.parse(id).join(' / ')), noteText(t)),
+      h('button.btn.sm.danger', { onclick: (e) => { const b = e.currentTarget; if (b.dataset.c !== '1') { b.dataset.c = '1'; b.textContent = 'Confirm remove'; return; } setGNote(id, ''); draw(); } }, 'Remove note')))));
+  };
+  const sortRows = () => st.rows.sort((a, b) => nsLabel(a.namespace).localeCompare(nsLabel(b.namespace)) || a.key.localeCompare(b.key));
   const load = async () => {
+    if (opts.scope === 'global') {
+      clear(tableBox).append(h('p.empty-note', 'Scanning…'));
+      const r = await scanGlobal();
+      st.rows = r.rows; st.value = {}; st.errors = r.error ? [['', r.error]] : [];
+      st.loaded = true; sortRows(); draw(); return;
+    }
     if (opts.scope === 'node' && !opts.fixed && !nodeCache().list.length && prof().apiKey) { clear(tableBox).append(h('p.empty-note', 'Loading the node list first…')); await syncNodes(); }
     const ids = nsIds();
     st.rows = []; st.errors = []; st.scanned = 0; st.total = ids.length;
@@ -1608,8 +1668,7 @@ function vsBrowser(opts) {
       done++; st.scanned = done;
       if (!opts.fixed && done % 10 === 0) { const n = tableBox.querySelector('.empty-note'); if (n) n.textContent = `Scanning ${done} of ${ids.length} namespaces…`; }
     });
-    st.rows.sort((a, b) => nsLabel(a.namespace).localeCompare(nsLabel(b.namespace)) || a.key.localeCompare(b.key));
-    draw();
+    sortRows(); draw();
   };
   const getVal = async (r) => {
     const k = `${r.namespace.id}/${r.key}`;
@@ -1627,15 +1686,16 @@ function vsBrowser(opts) {
     if (e.ok) { st.rows = st.rows.filter((x) => x !== r); toast(`Deleted ${r.key}`); } else toast(errText(e));
     draw();
   };
-  function draw() {
+  function draw() { drawKeys(); drawStrayNotes(); }
+  function drawKeys() {
     clear(tableBox);
-    if (opts.scope === 'global' && !opts.fixed) tableBox.append(projectIdBox(load));
-    const rows = st.rows.filter((r) => !st.filter || `${r.namespace.id} ${nsLabel(r.namespace)} ${nsDesc(r.namespace)} ${r.key}`.toLowerCase().includes(st.filter));
-    if (st.errors && st.errors.length) tableBox.append(h('div.errata', h('b', 'Some scans failed'), h('span', `${st.errors.length} namespace${st.errors.length > 1 ? 's' : ''}: ${st.errors[0][1]}`)));
+    const rows = st.rows.filter((r) => !st.filter || `${r.namespace.id} ${nsLabel(r.namespace)} ${nsDesc(r.namespace)} ${r.key}`.toLowerCase().includes(st.filter) || notesOf(r).includes(squash(st.filter)));
+    if (st.errors && st.errors.length) tableBox.append(h('div.errata', h('b', opts.scope === 'global' ? 'Scan failed' : 'Some scans failed'), h('span', opts.scope === 'global' ? st.errors[0][1] : `${st.errors.length} namespace${st.errors.length > 1 ? 's' : ''}: ${st.errors[0][1]}`)));
     if (opts.scope === 'node' && !opts.fixed && !nodeCache().list.length) { tableBox.append(h('p.empty-note', 'Sync nodes on the Nodes page first. Node keys are scanned node by node.')); return; }
-    if (opts.scope === 'global' && !opts.fixed && !globalNs().length) return;
     if (opts.scope === 'node' && !opts.fixed && st.total) { const withKeys = new Set(st.rows.map((r) => r.namespace.id)).size; tableBox.append(h('p.var-sum', h('b', String(withKeys)), ` of ${st.total} nodes have keys · ${st.rows.length} keys in total`)); }
-    if (!st.rows.length) { tableBox.append(h('p.empty-note', opts.scope === 'global' ? (st.errors && st.errors.length ? 'Check that the project ID is right; Anedya rejected the scan.' : 'No global keys in this project yet. Create one below.') : opts.fixed ? 'No keys in this node namespace yet.' : 'No node has ValueStore keys yet.')); return; }
+    if (opts.scope === 'global' && st.rows.length) { const n = new Set(st.rows.map((r) => r.namespace.id)).size; tableBox.append(h('p.var-sum', h('b', String(st.rows.length)), ` key${st.rows.length === 1 ? '' : 's'} in ${n} namespace${n === 1 ? '' : 's'}`)); }
+    if (!st.rows.length) { if (opts.scope === 'global' && st.errors && st.errors.length) return; tableBox.append(h('p.empty-note', opts.scope === 'global' ? 'No global keys in this project yet. Create one below.' : opts.fixed ? 'No keys in this node namespace yet.' : 'No node has ValueStore keys yet.')); return; }
+    if (!rows.length) { tableBox.append(h('p.empty-note', `No ${isGlobal ? 'current ' : ''}keys match "${st.filter}".`)); return; }
     const groups = new Map(); for (const r of rows) { const g = r.namespace.id || '(no id)'; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(r); }
     const live = new Set(st.rows.map(rkey)); for (const k of [...st.pick]) if (!live.has(k)) st.pick.delete(k);
     const picking = SELECTING.has(selKey);
@@ -1648,22 +1708,25 @@ function vsBrowser(opts) {
     }));
     const selShown = rows.filter((r) => st.pick.has(rkey(r))).length;
     const t = h('table.ftab.vs-tab', h('thead', h('tr', picking ? h('th.pick', headBox(rows.length, selShown, 'Select all shown keys', (on) => { rows.forEach((r) => on ? st.pick.add(rkey(r)) : st.pick.delete(rkey(r))); draw(); })) : null,
-      h('th', opts.fixed || opts.scope === 'global' ? 'Key' : 'Node / key'), h('th', 'Type'), h('th', 'Size'), h('th', ''))));
+      h('th', opts.fixed ? 'Key' : opts.scope === 'global' ? 'Namespace / key' : 'Node / key'), h('th', 'Type'), h('th', 'Size'), h('th', ''))));
     const tb = h('tbody');
     for (const [g, rs] of groups) {
       const gSel = rs.filter((r) => st.pick.has(rkey(r))).length;
-      if (!opts.fixed && opts.scope !== 'global') tb.append(h('tr.grp', picking ? h('td.pick', headBox(rs.length, gSel, `Select every key in ${nsLabel(rs[0].namespace)}`, (on) => { rs.forEach((r) => on ? st.pick.add(rkey(r)) : st.pick.delete(rkey(r))); draw(); })) : null,
+      if (!opts.fixed) tb.append(h('tr.grp', picking ? h('td.pick', headBox(rs.length, gSel, `Select every key in ${nsLabel(rs[0].namespace)}`, (on) => { rs.forEach((r) => on ? st.pick.add(rkey(r)) : st.pick.delete(rkey(r))); draw(); })) : null,
         h('td', { colspan: 4 },
           h('div.grp-line', h('b', nsLabel(rs[0].namespace)), opts.scope === 'node' ? h('span.mono.muted', short(g)) : null, h('span.muted', `${rs.length} key${rs.length > 1 ? 's' : ''}`),
-            opts.scope === 'node' ? h('button.btn.sm.ghost.grp-open', { onclick: () => go('node', g) }, 'Open node') : null),
-          nsDesc(rs[0].namespace) ? h('div.grp-desc', nsDesc(rs[0].namespace)) : null)));
+            opts.scope === 'node' ? h('button.btn.sm.ghost.grp-open', { onclick: () => go('node', g) }, 'Open node') : null,
+            isGlobal ? h('span.grp-open', noteBtn(g)) : null),
+          nsDesc(rs[0].namespace) ? h('div.grp-desc', nsDesc(rs[0].namespace)) : null, isGlobal ? noteText(gNote(g)) : null)));
+      if (isGlobal) { const nr = noteRow(noteId(g), picking ? 5 : 4); if (nr) tb.append(nr); }
       for (const r of rs) {
         const k = `${r.namespace.id}/${r.key}`;
         const idx = rows.indexOf(r);
         tb.append(h('tr.click', { class: (st.pick.has(k) ? 'picked' : '') + (st.confirm === k || st.open === k ? ' armed' : ''), onclick: () => getVal(r) },
           picking ? h('td.pick', { onclick: (e) => e.stopPropagation() }, selBox(st.pick.has(k), `Select ${r.key}`, (on, shift) => { rangeToggle(rows, idx, shift ? st.last : null, on, st.pick, rkey); st.last = idx; draw(); })) : null,
-          h('td.f', r.key), h('td.t', r.type), h('td.t', r.size != null ? `${r.size} B` : ''),
-          h('td.x', h('button.btn.sm.danger', { onclick: (e) => { e.stopPropagation(); del(r); } }, st.confirm === k ? 'Confirm delete' : 'Delete'))));
+          h('td.f', r.key, isGlobal ? noteText(gNote(g, r.key)) : null), h('td.t', r.type), h('td.t', r.size != null ? `${r.size} B` : ''),
+          h('td.x', isGlobal ? noteBtn(g, r.key) : null, h('button.btn.sm.danger', { onclick: (e) => { e.stopPropagation(); del(r); } }, st.confirm === k ? 'Confirm delete' : 'Delete'))));
+        if (isGlobal) { const nr = noteRow(noteId(g, r.key), picking ? 5 : 4); if (nr) tb.append(nr); }
         if (st.open === k) {
           const v = st.value[k];
           tb.append(h('tr.val', h('td', { colspan: picking ? 5 : 4 }, !v ? 'Loading…' : v.error ? h('span.nomatch', v.error) : valueEditor(r, v, opts))));
@@ -1678,28 +1741,9 @@ function vsBrowser(opts) {
   setTimeout(load, 0);
   return box;
 }
-/* Global keys live in one namespace whose id is the project ID. No API returns it,
-   so the user pastes it once (a console URL works too) and it is kept per profile. */
-const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
-function globalNs() { const p = prof(); return p.projectId ? [p.projectId] : []; }
-function projectIdBox(reload) {
-  const p = prof();
-  const inp = h('input.mono', { value: p.projectId || '', placeholder: 'Project ID, or paste the console URL', spellcheck: 'false', 'aria-label': 'Project ID', onkeydown: (e) => { if (e.key === 'Enter') saveId(); } });
-  const saveId = () => {
-    const raw = inp.value.trim(); const m = raw.match(UUID_RE); const id = m ? m[0].toLowerCase() : raw;
-    if (!id) { toast('Paste the project ID first'); return; }
-    p.projectId = id; saveState(); reload();
-  };
-  if (p.projectId) return h('div.proj-id', h('span.ns-label', 'Project'), h('code', p.projectId),
-    h('button.btn.sm.ghost', { onclick: () => { p.projectId = ''; saveState(); reload(); } }, 'Change'));
-  return h('div.proj-setup',
-    h('h4', 'Add your project ID to see global keys'),
-    h('p', 'Anedya stores every global key under the project ID, and no API call returns it. In the Anedya console, open your project and copy the ID from Project settings, or copy the page URL, which contains it. It is saved with this profile.'),
-    h('div.proj-row', inp, h('button.btn.primary', { onclick: saveId }, 'Save and scan')));
-}
 function nsLabel(ns) {
   if (ns.scope === 'node') { const n = nodeById(ns.id); return n ? n.node_name || short(ns.id) : short(ns.id) || '(node)'; }
-  return ns.id && ns.id === prof().projectId ? 'Project' : ns.id || '(global)';
+  return ns.id || '(no namespace ID)';
 }
 const nsDesc = (ns) => ns.scope === 'node' ? (nodeById(ns.id) || {}).node_desc || '' : '';
 function valueEditor(r, v, opts) {
@@ -1745,7 +1789,7 @@ function encodeVsValue(v, type) {
 function newKeyForm(opts, done) {
   const id = `vsnew-${opts.scope}${opts.fixed ? '-' + opts.id : ''}`;
   const fields = [
-    opts.fixed || opts.scope === 'global' ? null : { k: 'nsid', label: 'namespace.id (node)', req: true, ph: 'node UUID or pick from list', def: opts.scope === 'node' ? prof().nodeId || '' : '', hint: opts.scope === 'node' ? 'Paste a node ID, or type a node name and pick it' : null, list: opts.scope === 'node' },
+    opts.fixed ? null : opts.scope === 'global' ? { k: 'nsid', label: 'namespace.id', req: true, ph: 'e.g. fleet-config', hint: 'An existing namespace, or a new name. Case matters.' } : { k: 'nsid', label: 'namespace.id (node)', req: true, ph: 'node UUID or pick from list', def: opts.scope === 'node' ? prof().nodeId || '' : '', hint: opts.scope === 'node' ? 'Paste a node ID, or type a node name and pick it' : null, list: opts.scope === 'node' },
     { k: 'key', req: true, ph: 'e.g. report_interval' },
     { k: 'type', t: 'sel', opts: ['string', 'float', 'boolean', 'binary'], def: 'string' },
     { k: 'value', t: 'area', req: true, ph: 'Binary is base64-encoded for you' },
@@ -1757,8 +1801,8 @@ function newKeyForm(opts, done) {
   }
   form.append(h('div.actions', h('button.btn.primary', { onclick: async () => {
     const v = vals(id);
-    const body = { namespace: { scope: opts.scope, id: opts.fixed ? opts.id : opts.scope === 'global' ? prof().projectId || '' : (v.nsid || '').trim() }, key: (v.key || '').trim(), type: v.type || 'string', value: encodeVsValue(v.value || '', v.type || 'string') };
-    if (!body.namespace.id) { toast(opts.scope === 'global' ? 'Add the project ID above first' : 'Pick a node'); return; }
+    const body = { namespace: { scope: opts.scope, id: opts.fixed ? opts.id : (v.nsid || '').trim() }, key: (v.key || '').trim(), type: v.type || 'string', value: encodeVsValue(v.value || '', v.type || 'string') };
+    if (!body.namespace.id) { toast(opts.scope === 'global' ? 'Namespace ID is required' : 'Pick a node'); return; }
     if (!body.key) { toast('Key is required'); return; }
     const e = await vsSet(body.namespace, body.key, body.type, v.value || '', opts.fixed ? 'nodes' : `vs-${opts.scope}`);
     toast(e.ok ? `Set ${body.key}` : errText(e)); if (e.ok) done();
@@ -1766,7 +1810,7 @@ function newKeyForm(opts, done) {
   return form;
 }
 
-PAGES['vs-global'] = () => h('div', ...pageHead('vs-global', 'Global ValueStore', 'Project-wide keys shared by every device in the project. Click a key to read and edit its value. Devices read these with <code>/v1/valuestore/getValue</code> and scope <code>global</code>.'), vsBrowser({ scope: 'global' }));
+PAGES['vs-global'] = () => h('div', ...pageHead('vs-global', 'Global ValueStore', 'Keys shared by every device in the project, grouped by namespace. Click a key to read and edit its value, and add notes that stay on this computer. Devices read these with <code>/v1/valuestore/getValue</code> and scope <code>global</code>.'), vsBrowser({ scope: 'global' }));
 PAGES['vs-node'] = () => h('div', ...pageHead('vs-node', 'Node ValueStore', 'Keys private to each node, grouped by node name. A device writes its own namespace with <code>/v1/valuestore/setValue</code>; open a node in Nodes to see just its keys.'), vsBrowser({ scope: 'node' }));
 
 /* commands */
@@ -2545,7 +2589,6 @@ PAGES.profiles = () => {
       textCell('mqttHost', 'MQTT broker', mqttHost(), 'override, port 8883'),
       secretCell('apiKey', 'API key', 'Platform API key from Project > API keys'),
       secretCell('connKey', 'connection key', 'Node connection key'),
-      textCell('projectId', 'project ID', 'UUID from Project settings', 'for global ValueStore', true),
       textCell('nodeId', 'node ID', 'UUID', 'for platform calls', true),
       textCell('deviceId', 'physical device ID', 'UUID the firmware uses', 'for bind', true),
       secretCell('bindingSecret', 'binding secret', 'Node binding key')),
@@ -2626,8 +2669,8 @@ const Mock = {
       case '/v1/valuestore/scan': {
         const g = [['fleet-config', 'report_interval', 'float', 8], ['fleet-config', 'mqtt_qos', 'float', 8], ['fleet-config', 'ntp_server', 'string', 15], ['fw-flags', 'enable_modbus_tcp', 'boolean', 1], ['fw-flags', 'ca_bundle', 'binary', 1840]];
         const nn = [['last_boot_reason', 'string', 12], ['slave_map', 'binary', 412], ['calib_offset', 'float', 8]];
-        const ns = body.filter.namespace;
-        const data = ns.scope === 'global' ? g.map(([, key, type, size]) => ({ namespace: { scope: 'global', id: ns.id }, key, type, size }))
+        const ns = body.filter ? body.filter.namespace : { scope: 'global' };
+        const data = ns.scope === 'global' ? g.map(([id, key, type, size]) => ({ namespace: { scope: 'global', id }, key, type, size }))
           : (ns.id ? [ns.id] : n0.slice(0, 6).map((n) => n.nodeid)).flatMap((id) => nn.map(([key, type, size]) => ({ namespace: { scope: 'node', id }, key, type, size })));
         return ok({ data, count: data.length, next: 0 });
       }
@@ -2692,6 +2735,6 @@ const Mock = {
     throw new Error('preview: ' + cmd);
   },
 };
-if (PREVIEW) { S.profiles[0].apiKey = 'preview-key'; S.profiles[0].connKey = 'preview-conn'; S.profiles[0].projectId = location.search.includes('noproj') ? '' : '7c1e9a40-2b6d-4f3e-9a51-0d4c8e2f6a13'; }
+if (PREVIEW) { S.profiles[0].apiKey = 'preview-key'; S.profiles[0].connKey = 'preview-conn'; }
 
 boot();

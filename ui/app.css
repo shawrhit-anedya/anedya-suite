@@ -933,21 +933,19 @@ svg.hbsvg { display: block; width: 100%; height: auto; font-family: var(--sans);
 .hero-v { display: flex; align-items: baseline; gap: 10px; margin: 0 0 8px; }
 .hero-v span { font: 600 17px/1 var(--sans); letter-spacing: 0; color: var(--ink-2); }
 
-/* ================================================================ Global ValueStore: project ID */
-.proj-setup { margin: 6px 0 18px; padding: 20px 22px; border-radius: var(--r); border: 1px solid var(--edge); background:
-  radial-gradient(90% 140% at 0% 0%, var(--brand-glow), transparent 60%), var(--sheet); box-shadow: var(--lift); }
-.proj-setup h4 { margin: 0 0 6px; font-size: 15px; }
-.proj-setup p { margin: 0 0 14px; color: var(--ink-2); max-width: 68ch; font-size: 13.5px; line-height: 1.55; }
-.proj-row { display: flex; gap: 8px; max-width: 620px; }
-.proj-row input { flex: 1; height: 36px; padding: 0 12px; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); color: var(--ink); font-size: 13px; }
-.proj-row input:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; border-color: transparent; }
-.proj-id { display: flex; align-items: center; gap: 10px; margin: 4px 0 14px; font-size: 13px; }
-.proj-id code { padding: 4px 9px; border-radius: 6px; background: var(--paper-2); border: 1px solid var(--edge); }
-
-/* ================================================================ Node ValueStore group header */
+/* ================================================================ ValueStore group header */
 .grp-line { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .grp-line .grp-open { margin-left: auto; align-self: center; }
 .grp-desc { margin-top: 3px; color: var(--ink-2); font-size: 12.5px; font-weight: 400; text-transform: none; letter-spacing: 0; max-width: 90ch; line-height: 1.45; }
+
+/* ================================================================ Global ValueStore notes */
+.vs-note { margin-top: 4px; max-width: 72ch; color: var(--ink-2); font: 400 12.5px/1.45 var(--sans); white-space: pre-wrap; overflow-wrap: anywhere; }
+.vs-tab td.x { white-space: nowrap; }
+.note-in { min-height: 64px; margin-top: 0; font: 400 13px/1.5 var(--sans); }
+.note-hint { font-size: 12px; }
+.stray { margin: 22px 0 6px; }
+.stray h4 { margin: 0 0 6px; font-size: 13.5px; }
+.stray-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 10px; border-top: 1px solid var(--rule); }
 
 /* ================================================================ Variables: data activity */
 .vs-bar .inline-label select { height: 34px; border-radius: 8px; padding: 0 8px; color: var(--ink); }
