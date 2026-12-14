@@ -1,0 +1,12 @@
+#!/bin/sh
+# Installs an Anedya Suite update. Run as root through pkexec by the app; apt
+# resolves any new dependencies. Only accepts an anedya-suite .deb.
+set -eu
+deb="${1:-}"
+case "$deb" in /*.deb) ;; *) echo "usage: apply-update /absolute/path/anedya-suite_X_amd64.deb" >&2; exit 2 ;; esac
+[ -f "$deb" ] || { echo "no such file: $deb" >&2; exit 2; }
+pkg="$(dpkg-deb -f "$deb" Package 2>/dev/null || true)"
+[ "$pkg" = "anedya-suite" ] || { echo "not an Anedya Suite package" >&2; exit 3; }
+export DEBIAN_FRONTEND=noninteractive
+apt_install() { apt-get install -y --allow-downgrades -o DPkg::Lock::Timeout=180 "$deb"; }
+apt_install || { apt-get update -o DPkg::Lock::Timeout=180 && apt_install; }

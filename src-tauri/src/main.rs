@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, State};
 
 mod mqtt;
+mod updater;
 
 struct Http(reqwest::Client);
 
@@ -220,7 +221,8 @@ fn main() {
     tauri::Builder::default()
         .manage(Http(client))
         .manage(mqtt::Mqtt::default())
-        .invoke_handler(tauri::generate_handler![anedya_call, load_store, save_store, download_asset, mqtt::mqtt_connect, mqtt::mqtt_publish, mqtt::mqtt_disconnect])
+        .invoke_handler(tauri::generate_handler![anedya_call, load_store, save_store, download_asset, mqtt::mqtt_connect, mqtt::mqtt_publish, mqtt::mqtt_disconnect,
+            updater::update_info, updater::update_set_token, updater::update_check, updater::update_install, updater::update_restart, updater::update_open])
         .run(tauri::generate_context!())
         .expect("error while running Anedya Suite");
 }

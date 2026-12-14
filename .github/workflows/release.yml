@@ -1,0 +1,81 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Build installer (NSIS .exe and .msi)
+        run: npx --yes @tauri-apps/cli@2 build --bundles nsis,msi
+      - name: Collect artifacts
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item src-tauri/target/release/bundle/nsis/*.exe dist/
+          Copy-Item src-tauri/target/release/bundle/msi/*.msi dist/
+          Copy-Item src-tauri/target/release/anedya-suite.exe dist/AnedyaSuite-portable.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: anedya-suite-windows
+          path: dist/*
+
+  ubuntu:
+    # Built on the oldest supported Ubuntu so the package runs on 22.04 and newer.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libssl-dev build-essential
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Build Ubuntu package (.deb)
+        run: npx --yes @tauri-apps/cli@2 build --bundles deb
+      - name: Collect artifacts
+        run: |
+          mkdir -p dist
+          ver=$(jq -r .version src-tauri/tauri.conf.json)
+          cp src-tauri/target/release/bundle/deb/*.deb "dist/anedya-suite_${ver}_amd64.deb"
+          cd dist && for f in *.deb; do sha256sum "$f" > "$f.sha256"; done
+          dpkg-deb -I *.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: anedya-suite-ubuntu
+          path: dist/*
+
+  publish:
+    needs: [windows, ubuntu]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: cd dist && sha256sum $(ls | grep -v '\.sha256$') | tee SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

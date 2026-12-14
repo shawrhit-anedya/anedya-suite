@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Anedya Suite",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "identifier": "io.anedya.suite",
   "build": {
     "frontendDist": "../ui"
@@ -44,6 +44,18 @@
         "installMode": "currentUser",
         "installerIcon": "icons/icon.ico"
       }
-    }
+    },
+    "linux": {
+      "deb": {
+        "depends": [
+          "pkexec | policykit-1"
+        ],
+        "files": {
+          "/usr/lib/anedya-suite/apply-update": "linux/apply-update",
+          "/usr/share/polkit-1/actions/io.anedya.suite.update.policy": "linux/io.anedya.suite.update.policy"
+        }
+      }
+    },
+    "longDescription": "Desktop command centre for Anedya IoT projects (nodes, ValueStore, commands, OTA, variables) and a device bench that talks to Anedya over HTTP or MQTT the way firmware does."
   }
 }

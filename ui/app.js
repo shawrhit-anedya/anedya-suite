@@ -251,17 +251,17 @@ function benchBar() {
   const seg = h('div.seg', { role: 'group', 'aria-label': 'Transport' }, [['http', 'HTTP'], ['mqtt', 'MQTT']].map(([k, l]) => h('button', { 'aria-pressed': String((S.benchTransport || 'http') === k), onclick: async () => { if (k !== 'mqtt' && BENCH_MQ.ok) await benchDisconnect(); S.benchTransport = k; saveState(); renderPage(); } }, l)));
   const name = h('b', who ? who.node_name : p.nodeId ? short(p.nodeId) : 'the node behind this connection key');
   const line = !p.connKey ? h('span.nomatch', 'No connection key in this profile. Pick a node on the Nodes page and press "Use as bench device", or paste one under Profiles.')
-    : mq ? (p.deviceId ? ['Acting as ', name, ` over mqtts://${mqttHost()}:8883 as client `, h('code', p.deviceId), ' ', h('span#benchMq')] : h('span.nomatch', 'MQTT needs the physical device ID (client ID and username). Add it under Profiles, or use a node from the Nodes page.'))
+    : mq ? (p.deviceId ? ['Acting as ', name, ` over mqtts://${mqttHost()}:8883 as client `, h('code', p.deviceId)] : h('span.nomatch', 'MQTT needs the physical device ID (client ID and username). Add it under Profiles, or use a node from the Nodes page.'))
     : ['Acting as ', name, ` on ${devHost()}`];
-  const el = h('div.bench-bar', h('div.suite-opts', h('span.k', 'Transport'), seg), h('p.bench-who', line));
+  const el = h('div.bench-bar', h('div.suite-opts', h('span.k', 'Transport'), seg), h('p.bench-who', line), mq && p.connKey && p.deviceId ? h('div#benchMq') : null);
   setTimeout(drawBenchStatus, 0);
   return el;
 }
 function drawBenchStatus() {
   const s = $('#benchMq'); if (!s) return; clear(s);
-  if (BENCH_MQ.ok) s.append(h('span.ar.on', h('span.ar-dot'), 'connected'), ' ', h('button.btn.sm', { onclick: benchDisconnect }, 'Disconnect'));
-  else if (BENCH_MQ.err) s.append(h('span.nomatch', `Connect failed: ${BENCH_MQ.err}`));
-  else s.append(h('span.muted', 'connects on the first send'));
+  if (BENCH_MQ.ok) s.append(h('span.pill.good', h('span.pd'), 'Connected'), h('button.btn.sm.ghost', { onclick: benchDisconnect }, 'Disconnect'));
+  else if (BENCH_MQ.err) s.append(h('span.pill.warn', h('span.pd'), 'Not connected'), h('span.nomatch', BENCH_MQ.err));
+  else s.append(h('span.pill', h('span.pd'), 'Idle'), h('span.muted', 'Connects on the first send'));
 }
 
 function renderLog() {
@@ -509,13 +509,13 @@ const PAGES = {};
 const RAIL = [
   { group: 'Command centre', items: [['dash', 'Overview'], ['nodes', 'Nodes'], ['vs-global', 'Global ValueStore'], ['vs-node', 'Node ValueStore'], ['commands', 'Commands'], ['ota', 'OTA & assets'], ['variables', 'Variables']] },
   { group: 'Device bench', items: [['d-bind', 'Bind device'], ['d-data', 'Submit data'], ['d-logs', 'Logs & events'], ['d-hb', 'Heartbeat'], ['d-ota', 'OTA client'], ['d-cmd', 'Command client'], ['d-vs', 'ValueStore client'], ['d-sim', 'Telemetry loop'], ['d-test', 'Device test suite']] },
-  { group: 'Reference', items: [['explorer', 'Platform API'], ['raw', 'Raw request'], ['profiles', 'Profiles & keys']] },
+  { group: 'Reference', items: [['explorer', 'Platform API'], ['raw', 'Raw request'], ['profiles', 'Profiles & keys'], ['updates', 'Updates']] },
 ];
 const PAGE_GROUP = {}; RAIL.forEach((g) => g.items.forEach(([id]) => PAGE_GROUP[id] = g.group));
 
 function go(page, arg) {
   S.page = page; S.pageArg = arg; saveState();
-  renderRail(); renderPage();
+  renderRail(); renderPage(); renderUpBanner();
   $('#doc').scrollTop = 0;
 }
 function renderRail() {
@@ -2617,12 +2617,123 @@ async function boot() {
   $('#themeBtn').addEventListener('click', () => { S.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; applyTheme(); renderHead(); saveState(); });
   $('#logBtn').addEventListener('click', () => { S.logOpen = !S.logOpen; applyLog(); renderHead(); saveState(); });
   $('#logClear').addEventListener('click', () => { LOG.length = 0; selectedLog = null; renderLog(); renderRail(); });
+  upStart();
   document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (S.page !== 'nodes') go('nodes'); else $('.search-input') && $('.search-input').focus(); }
   });
 }
 
 /* ================================================================ preview mock (browser only, never used inside the app) */
+
+/* ================================================================ updates */
+// Checks GitHub for a newer release a few seconds after start and every six hours.
+// On Ubuntu (installed from the .deb) it installs the update itself; elsewhere it links the release.
+const UP = { info: null, check: null, err: '', checking: false, busy: false, stage: '', got: 0, total: 0, done: '', hidden: false };
+const mb = (n) => `${(n / 1048576).toFixed(1)} MB`;
+async function upInfo() { try { UP.info = await invoke('update_info'); } catch (e) { UP.info = null; } return UP.info; }
+async function upCheck(quiet) {
+  if (UP.checking || UP.busy) return;
+  UP.checking = true; UP.err = ''; upDraw();
+  try { await upInfo(); UP.check = await invoke('update_check'); S.updateChecked = Date.now(); saveState(); }
+  catch (e) { UP.err = String(e); if (!quiet) toast('Update check failed'); }
+  UP.checking = false; upDraw();
+}
+async function upInstall() {
+  if (UP.busy) return;
+  Object.assign(UP, { busy: true, err: '', stage: 'download', got: 0, total: UP.check ? UP.check.size : 0, done: '' }); upDraw();
+  try { UP.done = await invoke('update_install'); UP.stage = 'done'; }
+  catch (e) { UP.err = String(e); UP.stage = ''; }
+  UP.busy = false; upDraw();
+}
+function upDraw() {
+  renderUpBanner();
+  if (S.page === 'updates') { const b = $('#upBody'); if (b) b.replaceWith(upBody()); }
+}
+const upAvailable = () => UP.check && UP.check.newer;
+const upCanInstall = () => UP.info && UP.info.kind !== 'manual' && UP.check && UP.check.package;
+function upAction(primary) {
+  const c = UP.check;
+  if (UP.stage === 'done') return h('button.btn.primary', { class: primary ? '' : 'sm', onclick: () => invoke('update_restart') }, `Restart into ${UP.done}`);
+  if (upCanInstall()) return h('button.btn.primary', { class: (primary ? '' : 'sm') + (UP.busy ? ' busy' : ''), disabled: UP.busy, onclick: () => { if (S.page !== 'updates') go('updates'); upInstall(); } }, UP.info.kind === 'deb' ? 'Update now' : 'Install the Ubuntu package');
+  return h('button.btn.primary', { class: primary ? '' : 'sm', onclick: () => invoke('update_open', { url: c.url }).catch((e) => toast(String(e))) }, 'Open the download page');
+}
+function renderUpBanner() {
+  let b = $('#upBanner');
+  const show = upAvailable() && !UP.hidden && S.page !== 'updates' && S.updateSkip !== UP.check.latest;
+  if (!show) { if (b) b.remove(); return; }
+  const nb = h('div.up-banner#upBanner', { role: 'status' },
+    h('div', h('b', `Anedya Suite ${UP.check.latest} is available`), h('span.muted', `You have ${UP.check.current}`)),
+    h('div.up-acts', upAction(false), h('button.btn.sm', { onclick: () => go('updates') }, "What's new"),
+      h('button.btn.sm.ghost', { onclick: () => { UP.hidden = true; renderUpBanner(); } }, 'Later')));
+  if (b) b.replaceWith(nb); else document.body.append(nb);
+}
+function upProgress() {
+  const steps = [['download', 'Download'], ['verify', 'Check'], ['auth', 'Password and install'], ['done', 'Done']];
+  const at = steps.findIndex(([k]) => k === UP.stage);
+  const pct = UP.total ? Math.min(100, Math.round((UP.got / UP.total) * 100)) : 0;
+  const line = UP.stage === 'download' ? `Downloading ${mb(UP.got)}${UP.total ? ` of ${mb(UP.total)}` : ''}`
+    : UP.stage === 'verify' ? 'Checking the download against its checksum'
+    : UP.stage === 'auth' ? 'Enter your password in the system dialog. apt then installs the update and anything it needs.'
+    : UP.stage === 'done' ? `Version ${UP.done} is installed. Restart to use it.` : '';
+  return h('div.up-prog',
+    h('ol.up-steps', steps.map(([k, l], i) => h('li', { class: i < at ? 'past' : i === at ? 'now' : '' }, l))),
+    UP.stage === 'download' ? h('div.up-bar', { role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct) }, h('i', { style: { width: `${pct}%` } })) : null,
+    h('p.up-line', line));
+}
+function upBody() {
+  const i = UP.info, c = UP.check;
+  const box = h('div#upBody');
+  const kind = !i ? '' : i.kind === 'deb' ? 'Installed from the Ubuntu package. Updates install themselves after you confirm with your password.'
+    : i.kind === 'local' ? 'This copy was installed from source. Installing the Ubuntu package once makes later updates automatic.'
+    : 'On this system the app tells you about new versions and opens the download page.';
+  box.append(h('div.up-now',
+    h('div', h('div.up-ver', i ? i.version : '…'), h('div.muted', 'installed')),
+    h('div.up-kind', kind),
+    h('button.btn', { class: UP.checking ? 'busy' : '', disabled: UP.checking || UP.busy, onclick: () => upCheck(false) }, icon('sync'), UP.checking ? 'Checking…' : 'Check now')));
+  if (UP.err) box.append(h('div.errata', h('b', UP.busy ? 'Update failed' : 'Problem'), h('span', { style: { whiteSpace: 'pre-wrap' } }, UP.err)));
+  if (c) {
+    const pub = Date.parse(c.published); const when = pub ? `released ${fmtTime(pub).slice(0, 10)}, ${ago(pub)}` : '';
+    box.append(h('section.panel.up-rel',
+      h('div.up-rel-head', h('div', h('h3', c.newer ? `Version ${c.latest} is available` : `You're up to date`), h('span.muted', c.newer ? when : `${c.latest} is the latest release${when ? ', ' + when : ''}`)),
+        c.newer || UP.stage === 'done' ? upAction(true) : null),
+      c.newer && !c.package && i && i.kind !== 'manual' ? h('p.muted', 'This release has no Ubuntu package yet. Its build may still be running; check again in a few minutes.') : null,
+      UP.stage ? upProgress() : null,
+      c.newer && c.notes ? h('div.up-notes', h('h4', "What's new"), h('pre', c.notes.replace(/^#+\s*/gm, '').replace(/^\s*[*-]\s+/gm, '• ').replace(/\*\*(.+?)\*\*/g, '$1').replace(/https:\/\/github\.com\/\S+\/compare\/(\S+)/g, '$1'))) : null,
+      c.newer && S.updateSkip !== c.latest && UP.stage !== 'done' ? h('button.btn.sm.ghost', { onclick: () => { S.updateSkip = c.latest; saveState(); toast(`Won't remind you about ${c.latest}`); upDraw(); } }, 'Skip this version') : null));
+  }
+  box.append(h('div.newkey',
+    h('h4', 'Check automatically'),
+    h('label.check', h('input', { type: 'checkbox', checked: S.updateAuto !== false, onchange: (e) => { S.updateAuto = e.target.checked; saveState(); } }), 'Look for a new version when the app starts and every six hours'),
+    S.updateChecked ? h('p.muted', `Last checked ${ago(S.updateChecked)}.`) : null));
+  box.append(upTokenBox());
+  return box;
+}
+function upTokenBox() {
+  const i = UP.info || {};
+  const inp = h('input.mono', { type: 'password', placeholder: 'github_pat_…', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'GitHub token' });
+  const save = async (t) => { try { await invoke('update_set_token', { token: t }); toast(t ? 'Token saved' : 'Token removed'); await upInfo(); upCheck(true); } catch (e) { toast(String(e)); } };
+  const status = i.token === 'saved' ? 'Using the token saved on this computer.' : i.token === 'gh' ? 'Using your GitHub CLI login.' : 'No token yet. The repository is private, so the update check needs one.';
+  return h('div.newkey',
+    h('h4', 'GitHub access'),
+    h('p.muted', `Releases come from ${i.repo || 'GitHub'}, which is private. Create a fine-grained token on GitHub (Settings, Developer settings, Personal access tokens) with read access to Contents on that repository, and paste it here. It is stored on this computer only, readable by your user, and sent only to GitHub.`),
+    h('p', status),
+    h('div.proj-row', inp, h('button.btn.primary', { onclick: () => inp.value.trim() ? save(inp.value.trim()) : toast('Paste a token first') }, 'Save token'),
+      i.token === 'saved' ? h('button.btn', { onclick: () => save('') }, 'Remove') : null));
+}
+PAGES.updates = () => {
+  if (!UP.info) upInfo().then(upDraw);
+  if (!UP.check && !UP.checking && !UP.err) setTimeout(() => upCheck(true), 0);
+  setTimeout(renderUpBanner, 0);
+  return h('div', ...pageHead('updates', 'Updates', 'New versions come from the suite\'s GitHub releases.'), upBody());
+};
+function upStart() {
+  if (window.__TAURI__ && window.__TAURI__.event) window.__TAURI__.event.listen('update-progress', (e) => {
+    const p = e.payload || {}; UP.stage = p.stage === 'auth' ? 'auth' : p.stage; UP.got = p.got || UP.got; UP.total = p.total || UP.total;
+    if (p.stage === 'download' || p.stage === 'verify' || p.stage === 'auth') upDraw();
+  });
+  const tick = () => { if (S.updateAuto !== false) upCheck(true); };
+  setTimeout(tick, 4000); setInterval(tick, 6 * 3600e3);
+}
 
 const Mock = {
   nodes: null,
@@ -2720,6 +2831,10 @@ const Mock = {
       (this.mq ||= {})[r.sid] = { url, id: r.deviceId, secret: r.secret };
       return { ok: true, url, clientId: r.deviceId, elapsedMs: 260 + Math.floor(Math.random() * 180), refused: false, error: '' };
     }
+    if (cmd === 'update_info') return { version: '1.0.0', kind: 'deb', token: 'saved', repo: 'shawrhit-anedya/anedya-suite' };
+    if (cmd === 'update_check') return { current: '1.0.0', latest: '1.1.0', newer: true, name: 'v1.1.0', notes: "## What's Changed\n* Ubuntu package with self-update\n* Notes on global ValueStore keys", url: 'https://github.com/shawrhit-anedya/anedya-suite/releases/tag/v1.1.0', published: new Date(Date.now() - 7.2e6).toISOString(), package: 'anedya-suite_1.1.0_amd64.deb', size: 5.4e6 };
+    if (cmd === 'update_install') { for (let g = 0; g <= 5.4e6; g += 9e5) { Object.assign(UP, { stage: 'download', got: g, total: 5.4e6 }); upDraw(); await new Promise((r) => setTimeout(r, 120)); } UP.stage = 'auth'; upDraw(); await new Promise((r) => setTimeout(r, 400)); return '1.1.0'; }
+    if (cmd === 'update_set_token' || cmd === 'update_restart' || cmd === 'update_open') return null;
     if (cmd === 'mqtt_disconnect') { if (this.mq) delete this.mq[args.sid]; return null; }
     if (cmd === 'mqtt_publish') {
       const r = args.req; const ses = (this.mq || {})[r.sid];

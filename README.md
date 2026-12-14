@@ -46,9 +46,17 @@ cargo run --release
 
 To install it as a desktop app for your user (no sudo), run `./tools/install-desktop.sh`. It builds the release binary, copies it to `~/.local/bin`, and adds "Anedya Suite" to your app launcher. Run it again after any change to rebuild and reinstall.
 
+## Ubuntu
+
+Each release has `anedya-suite_<version>_amd64.deb` for Ubuntu 22.04 and newer (and derivatives such as Pop!_OS and Mint). Open it with the App Center or Software, or run `sudo apt install ./anedya-suite_<version>_amd64.deb`; apt installs everything it needs (WebKitGTK, GTK and polkit).
+
+Once installed from the package, the app updates itself. It checks GitHub for a newer release when it starts and every six hours, shows a banner when one is out, and **Update now** on the Updates page (Reference, 3.4) downloads the package, checks it against its `.sha256`, asks for your password in the system dialog and installs it with apt, which also adds any new dependency. **Restart** then opens the new version. The package ships a small root helper, `/usr/lib/anedya-suite/apply-update`, with its own polkit action; it only installs an `anedya-suite` package.
+
+The repository is private, so the update check needs a GitHub token with read access to Contents on it. Paste one on the Updates page (stored in the config folder as `github-token`, mode 0600, sent only to api.github.com); if the GitHub CLI is installed and logged in, its login is used instead. On Windows the same page reports new versions and opens the release page.
+
 ## Windows
 
-Releases for Windows 10 and 11 are built by GitHub Actions (`.github/workflows/windows-release.yml`) whenever a `v*` tag is pushed. Each release has:
+Releases for Windows 10 and 11 are built by GitHub Actions (`.github/workflows/release.yml`, which also builds the Ubuntu package) whenever a `v*` tag is pushed. Each release has:
 - `Anedya Suite_<version>_x64-setup.exe`: installer for your user only, no admin rights needed.
 - `Anedya Suite_<version>_x64_en-US.msi`: for managed or system-wide installs.
 - `AnedyaSuite-portable.exe`: runs without installing.
@@ -73,7 +81,7 @@ These were checked against the live API:
 
 ## Where things are stored
 
-Profiles and the node cache are saved under `~/.config/io.anedya.suite/` (`profiles.json`, `node-cache.json`) with mode 600. Keys are only sent to Anedya hosts. Downloaded OTA assets go to `~/Downloads/anedya-suite/`.
+Profiles and the node cache are saved under `~/.config/io.anedya.suite/` (`profiles.json`, `node-cache.json`, and `github-token` if you add one) with mode 600. Keys are only sent to Anedya hosts; the GitHub token only to api.github.com. Downloaded OTA assets go to `~/Downloads/anedya-suite/`.
 
 ## Layout
 
