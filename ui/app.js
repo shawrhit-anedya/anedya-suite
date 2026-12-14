@@ -128,6 +128,9 @@ const devHost = (p = prof()) => p.deviceHost || `device.${p.region || 'ap-in-1'}
 const apiHost = (p = prof()) => p.platformHost || `api.${p.region || 'ap-in-1'}.anedya.io`;
 const mqttHost = (p = prof()) => p.mqttHost || `mqtt.${p.region || 'ap-in-1'}.anedya.io`;
 const nodeCache = () => (NODES[prof().id] ||= { syncedAt: 0, list: [], health: {}, healthAt: 0 });
+// Per-profile load outcomes kept in memory only, so a restart always tries again.
+const RUN = {};
+const runState = () => (RUN[prof().id] ||= {});
 const nodeById = (id) => nodeCache().list.find((n) => n.nodeid === id);
 
 const saveState = debounce(async () => {
@@ -615,6 +618,7 @@ async function loadDash(opts = {}) {
   if (quiet) setDashNote('Refreshing…');
   dashLoading = (async () => {
     const c = nodeCache();
+    runState().dashTriedAt = Date.now();
     if (!c.list.length) { note('Loading the node list…'); await syncNodes(); }
     if (!c.list.length) return;
     note('Checking device health…'); await checkHealth();
@@ -688,7 +692,7 @@ async function loadDash(opts = {}) {
     };
     c.dash = d; saveNodes();
   })();
-  try { await dashLoading; } finally { dashLoading = null; }
+  try { await dashLoading; } catch (e) { runState().dashErr = String(e && e.message || e); } finally { dashLoading = null; }
   if (S.page === 'dash') renderPage();
 }
 
@@ -702,7 +706,15 @@ PAGES.dash = () => {
       autoRefresh('dash', AR_DASH, () => S.page === 'dash', () => loadDash({ quiet: true })),
       h('button.btn', { onclick: () => loadDash() }, icon('sync'), 'Refresh'))));
   if (!p.apiKey) { wrap.append(h('div.dash-empty', h('h3', 'Add your API key to see the overview'), h('p', 'It stays on this machine and is only sent to Anedya.'), h('button.btn.primary', { onclick: () => go('profiles') }, 'Open Profiles & keys'))); return wrap; }
-  if (!c.list.length && !d) { wrap.append(h('div.dash-empty', h('h3', 'Building your overview'), h('p', 'Loading nodes, health and data activity. The first load reads every node, so it takes a little while.'))); setTimeout(() => loadDash(), 0); return wrap; }
+  // Automatic loads wait 60 s after the last attempt, so an empty or failing project never loops.
+  const mayLoad = () => !dashLoading && Date.now() - (runState().dashTriedAt || 0) > 60e3;
+  if (!c.list.length && runState().dashTriedAt && !dashLoading) {
+    wrap.append(runState().syncErr
+      ? h('div.dash-empty', h('h3', 'Could not load the node list'), h('p', runState().syncErr), h('button.btn.primary', { onclick: () => loadDash() }, icon('sync'), 'Try again'))
+      : h('div.dash-empty', h('h3', 'No nodes in this project yet'), h('p', 'Create a node in the Anedya console, then refresh. The overview fills in once the project has nodes.'), h('button.btn.primary', { onclick: () => loadDash() }, icon('sync'), 'Refresh')));
+    return wrap;
+  }
+  if (!c.list.length && !d) { if (mayLoad()) setTimeout(() => loadDash(), 0); wrap.append(h('div.dash-empty', h('h3', 'Building your overview'), h('p', 'Loading nodes, health and data activity. The first load reads every node, so it takes a little while.'))); return wrap; }
 
   const n = statusCounts();
   const never = n.never + n.unknown;
@@ -720,9 +732,9 @@ PAGES.dash = () => {
       h('div.fbar', seg('online', n.online, 'on'), seg('offline', n.offline, 'off'), seg('never', never, 'never')),
       h('div.flegs', legend('online', n.online, 'on', 'contact in 5 min'), legend('offline', n.offline, 'off', 'has a last heartbeat'), legend('never', never, 'never', 'no heartbeat')))));
 
-  if (!d) { wrap.append(h('p.empty-note', 'Reading activity…')); setTimeout(() => loadDash(), 0); return wrap; }
+  if (!d) { if (mayLoad()) setTimeout(() => loadDash(), 0); wrap.append(h('p.empty-note', runState().dashErr && !dashLoading ? `Activity failed to load: ${runState().dashErr}` : 'Reading activity…')); return wrap; }
   if (!COUNTED.has('dash-in')) { COUNTED.add('dash-in'); wrap.classList.add('dash-in'); }
-  if (Date.now() - d.at > 10 * 60e3 && !dashLoading) setTimeout(() => loadDash(), 0);
+  if (Date.now() - d.at > 10 * 60e3 && mayLoad()) setTimeout(() => loadDash(), 0);
 
   /* KPI row */
   const vars24 = d.vars.filter((v) => v.n24 > 0).length;
@@ -820,7 +832,7 @@ async function syncNodes() {
     let offset = 0;
     for (let guard = 0; guard < 200; guard++) {
       const e = await api('/v1/node/list', { limit: 1000, offset, order: 'asc' }, { section: 'nodes', quiet: guard > 0 });
-      if (!e.ok) { setSyncNote('Node list failed: ' + errText(e), true); return; }
+      if (!e.ok) { runState().syncErr = errText(e); runState().syncTriedAt = Date.now(); setSyncNote('Node list failed: ' + runState().syncErr, true); return; }
       const got = e.json.nodes || [];
       ids.push(...got);
       const total = e.json.totalCount ?? ids.length;
@@ -835,7 +847,7 @@ async function syncNodes() {
       done += b.length; setSyncNote(`Fetching details ${done}/${ids.length}…`);
     });
     c.list = details.sort((a, b) => (a.node_name || '').localeCompare(b.node_name || ''));
-    c.syncedAt = Date.now();
+    c.syncedAt = Date.now(); runState().syncErr = ''; runState().syncTriedAt = c.syncedAt;
     saveNodes();
     setSyncNote(`${c.list.length} nodes synced`);
     if (S.page === 'nodes') renderNodeResults();
@@ -2438,6 +2450,7 @@ function drawSuite() {
   if (!TS.running) box.append(h('div.actions', h('button.btn.sm', { onclick: () => copy(suiteReport(), 'Report copied as Markdown') }, icon('copy'), 'Copy report'),
     h('button.btn.sm', { onclick: () => copy(JSON.stringify(TS.results.map((r) => ({ group: r.t.g, test: r.t.name, expected: r.t.expect, result: r.status, transport: TS.transport, status: r.e && r.e.res ? (r.e.transport === 'mqtt' ? r.e.res.statusText || null : r.e.res.status) : null, ms: r.ms ?? null, detail: r.note || '', request: r.e && r.e.res ? r.e.res.requestBody : null, response: r.e && r.e.res ? r.e.res.responseBody : null })), null, 2), 'Results copied as JSON') }, icon('copy'), 'Copy JSON')));
 }
+const SUITE_VARS_ASKED = new Set();
 PAGES['d-test'] = () => {
   const v = vals('d.test');
   v.groups ||= Object.fromEntries(SUITE_GROUPS.map(([k, , on]) => [k, on]));
@@ -2446,7 +2459,7 @@ PAGES['d-test'] = () => {
   const mq = v.transport === 'mqtt';
   const known = VARS[prof().id] || [];
   if (!v.floatVar && known.length) { v.floatVar = (known.find((x) => /float|number/i.test(x.type)) || {}).variable || ''; v.strVar ??= (known.find((x) => /string/i.test(x.type)) || {}).variable || ''; v.geoVar ??= (known.find((x) => /geo/i.test(x.type)) || {}).variable || ''; }
-  if (!known.length && prof().apiKey) getVariables().then(() => { if (S.page === 'd-test' && !v.floatVar) renderPage(); }).catch(() => {});
+  if (!VARS[prof().id] && prof().apiKey && !SUITE_VARS_ASKED.has(prof().id)) { SUITE_VARS_ASKED.add(prof().id); getVariables().then((l) => { if (S.page === 'd-test' && l.length && !v.floatVar) renderPage(); }).catch(() => {}); }
   const dl = h('datalist#suiteVars', known.map((x) => h('option', { value: x.variable }, `${x.name || x.variable} (${x.type})`)));
   const groups = h('div.suite-groups', SUITE_GROUPS.map(([k, label]) => h('label.check', h('input', { type: 'checkbox', checked: !!v.groups[k], onchange: (e) => { v.groups[k] = e.target.checked; saveState(); renderPage(); } }), label)));
   const fm = fieldMap('d.test', [
