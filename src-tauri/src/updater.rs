@@ -8,9 +8,10 @@
 // installs with apt, so any new dependency is pulled in too. On other systems
 // the app only points at the release page.
 //
-// The repository is private, so GitHub only answers with a token: either one
-// the user pasted (kept in the config dir, mode 0600) or the GitHub CLI login.
-// The token is only ever sent to api.github.com.
+// The repository is public, so no token is needed. One is used if present, for
+// GitHub's higher rate limit: either one the user pasted (kept in the config
+// dir, mode 0600) or the GitHub CLI login. It is only ever sent to
+// api.github.com.
 
 use serde::Serialize;
 use serde_json::Value;
@@ -106,8 +107,8 @@ fn parse_version(v: &str) -> Vec<u64> {
 fn api_error(status: u16, has_token: bool, body: &str) -> String {
     let msg = serde_json::from_str::<Value>(body).ok().and_then(|v| v["message"].as_str().map(str::to_string)).unwrap_or_default();
     match status {
-        401 => "GitHub rejected the token. Paste a new one under GitHub access.".into(),
-        404 if !has_token => "The repository is private. Add a GitHub token under GitHub access to check for updates.".into(),
+        401 => "GitHub rejected the token. Remove it or paste a new one under GitHub access.".into(),
+        404 if !has_token => "No release found on GitHub.".into(),
         404 => "No release found, or the token can't read this repository.".into(),
         403 | 429 if msg.to_lowercase().contains("rate limit") => "GitHub's rate limit was reached. Try again in an hour, or add a token.".into(),
         _ => format!("GitHub answered {status}{}", if msg.is_empty() { String::new() } else { format!(": {msg}") }),

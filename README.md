@@ -52,7 +52,7 @@ Each release has `anedya-suite_<version>_amd64.deb` for Ubuntu 22.04 and newer (
 
 Once installed from the package, the app updates itself. It checks GitHub for a newer release when it starts and every six hours, shows a banner when one is out, and **Update now** on the Updates page (Reference, 3.4) downloads the package, checks it against its `.sha256`, asks for your password in the system dialog and installs it with apt, which also adds any new dependency. **Restart** then opens the new version. The package ships a small root helper, `/usr/lib/anedya-suite/apply-update`, with its own polkit action; it only installs an `anedya-suite` package.
 
-The repository is private, so the update check needs a GitHub token with read access to Contents on it. Paste one on the Updates page (stored in the config folder as `github-token`, mode 0600, sent only to api.github.com); if the GitHub CLI is installed and logged in, its login is used instead. On Windows the same page reports new versions and opens the release page.
+No GitHub account or token is needed. If GitHub's hourly limit for anonymous requests gets in the way, you can paste a token on the Updates page (stored in the config folder as `github-token`, mode 0600, sent only to api.github.com); without one, the GitHub CLI's login is used if it is installed and logged in. On Windows the same page reports new versions and opens the release page.
 
 ## Windows
 

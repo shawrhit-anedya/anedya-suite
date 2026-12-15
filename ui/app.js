@@ -2725,10 +2725,10 @@ function upTokenBox() {
   const i = UP.info || {};
   const inp = h('input.mono', { type: 'password', placeholder: 'github_pat_…', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'GitHub token' });
   const save = async (t) => { try { await invoke('update_set_token', { token: t }); toast(t ? 'Token saved' : 'Token removed'); await upInfo(); upCheck(true); } catch (e) { toast(String(e)); } };
-  const status = i.token === 'saved' ? 'Using the token saved on this computer.' : i.token === 'gh' ? 'Using your GitHub CLI login.' : 'No token yet. The repository is private, so the update check needs one.';
+  const status = i.token === 'saved' ? 'Using the token saved on this computer.' : i.token === 'gh' ? 'Using your GitHub CLI login.' : 'No token in use. Updates work without one.';
   return h('div.newkey',
-    h('h4', 'GitHub access'),
-    h('p.muted', `Releases come from ${i.repo || 'GitHub'}, which is private. Create a fine-grained token on GitHub (Settings, Developer settings, Personal access tokens) with read access to Contents on that repository, and paste it here. It is stored on this computer only, readable by your user, and sent only to GitHub.`),
+    h('h4', 'GitHub access (optional)'),
+    h('p.muted', `Releases come from ${i.repo || 'GitHub'}, which is public, so you don't need a token. Add one only if GitHub's hourly limit for anonymous requests gets in the way, for example on a shared office network. It is stored on this computer only, readable by your user, and sent only to GitHub.`),
     h('p', status),
     h('div.proj-row', inp, h('button.btn.primary', { onclick: () => inp.value.trim() ? save(inp.value.trim()) : toast('Paste a token first') }, 'Save token'),
       i.token === 'saved' ? h('button.btn', { onclick: () => save('') }, 'Remove') : null));
