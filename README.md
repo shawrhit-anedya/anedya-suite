@@ -2,6 +2,19 @@
 
 A local desktop app for embedded engineers working with Anedya. It acts as a device talking to Anedya, and gives you the platform-side views you'd normally open the dashboard for, so you can run ops and prototype quickly.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png">
+  <img src="docs/screenshots/overview.png" alt="Overview page: devices online and offline, data points, heartbeats per day and when nodes were last seen">
+</picture>
+
+| Nodes | Node cockpit |
+|---|---|
+| ![Node list with search, status tiles and last seen times](docs/screenshots/nodes.png) | ![One node with its heartbeat calendar, IDs and variables](docs/screenshots/node.png) |
+| **Variables** | **Device bench** |
+| ![Variables ranked by how much data they received](docs/screenshots/variables.png) | ![Submitting a data point, with the request and response in the call log](docs/screenshots/bench.png) |
+
+The screenshots use generated sample data.
+
 ## What's in it
 
 **Command centre**
