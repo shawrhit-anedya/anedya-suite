@@ -2,28 +2,25 @@
 
 A local desktop app for embedded engineers working with Anedya. It acts as a device talking to Anedya, and gives you the platform-side views you'd normally open the dashboard for, so you can run ops and prototype quickly.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png">
-  <img src="docs/screenshots/overview.png" alt="Overview page: devices online and offline, data points, heartbeats per day and when nodes were last seen">
-</picture>
+![Overview page: devices online and offline, totals, data received per hour and when nodes were last seen](docs/screenshots/overview.png)
 
-| Nodes | Node cockpit |
+| Nodes | Node page |
 |---|---|
-| ![Node list with search, status tiles and last seen times](docs/screenshots/nodes.png) | ![One node with its heartbeat calendar, IDs and variables](docs/screenshots/node.png) |
+| ![Node list with search, status tiles and last seen times](docs/screenshots/nodes.png) | ![One node with its heartbeat calendar, IDs and keys](docs/screenshots/node.png) |
 | **Variables** | **Device bench** |
-| ![Variables ranked by how much data they received](docs/screenshots/variables.png) | ![Submitting a data point, with the request and response in the call log](docs/screenshots/bench.png) |
+| ![Variables ranked by how much data they received](docs/screenshots/variables.png) | ![Submitting a data point, with the response and request beside the form](docs/screenshots/bench.png) |
 
 The screenshots use generated sample data.
 
 ## What's in it
 
-**Command centre**
-- **Overview:** the app opens on a project dashboard. It shows devices online, offline and never seen, data points and active nodes in the last 24 hours, variables that got data, pending commands, OTA assets, heartbeats per day for 14 days, how long ago each node was last seen, the busiest variables and the nodes that sent data most recently. Click any count to jump to the matching list. The **Auto** picker refreshes it every 30 s to 15 min: health, latest data and platform counts are reread each time, while the 14-day heartbeat history and the 24 h point count, which are the slow parts, are reread at most every 15 minutes.
+**Your project**
+- **Overview:** the app opens on a project dashboard. It shows devices online, offline and never seen, data points and active nodes in the last 24 hours, variables that got data, pending commands, OTA assets, data received per hour over the last 24 hours (move along the chart or use the arrow keys to read any hour), how long ago each node was last seen, the busiest variables and the nodes that sent data most recently. Click any count to jump to the matching list. The **Auto refresh** picker refreshes it every 30 s to 15 min: health, latest data and platform counts are reread each time, while the 24 h point count, which is the slow part, is reread at most every 15 minutes.
 - **Nodes:** instant search across every node by description, name, physical device ID, tags or UUID. Node details are cached locally, so search doesn't wait on the network. Click the Online, Offline or Never seen tiles to filter, and sort by last seen, status or name. Every offline node shows its last heartbeat. Press Select to tick nodes for bulk delete; the boxes stay hidden otherwise.
-- **Node cockpit:** open a node to see its IDs and keys, a heartbeat calendar at the top (26 weeks, one cell per day, shaded against the node's own usual day so partial days stand out, with the last heartbeat, total, usual day and longest silence), latest value of every variable, its own ValueStore, its commands (and send new ones), device logs, child nodes, and edit name/description/tags. **Use as bench device** points the device bench at that node. The Variables and Device logs panels each have an **Auto** refresh picker (logs every 5 s to 1 min, data every 10 s to 5 min). New log lines and updated variables flash briefly, sparklines fetch only the new points, and refreshing pauses while the panel is collapsed or the window is hidden.
-- **Global ValueStore / Node ValueStore:** separate views. Keys are grouped by namespace (or by node name), click a key to read and edit it, and set or delete keys. Global namespaces and keys can carry notes; the filter searches them, and they are stored in the profile on this computer, never sent to Anedya. Global keys come from one unfiltered `valuestore/scan` ordered by namespace, which returns them ahead of the node keys; node keys are scanned node by node. Node groups show the node's description. Writing a node key goes through the device API (`https://device.ap-in-1.anedya.io/v1/valuestore/setValue`) with that node's connection key, exactly as the device would write it; global keys go through the platform API because devices can't write them.
+- **Node page:** the Overview tab has a heartbeat calendar (26 weeks, one cell per day, shaded against the node's own usual day so partial days stand out, with the last heartbeat, total, usual day and longest silence), then IDs, keys, history and child nodes. The other tabs hold the latest value and chart of every variable (Data), its own ValueStore, its commands (and send new ones) and its device logs. **Edit** changes the name, description and tags. **Use on bench** points the device bench at that node. The Data and Logs tabs each have an **Auto refresh** picker (logs every 5 s to 1 min, data every 10 s to 5 min). Refreshing pauses while the window is hidden.
+- **ValueStore:** Shared (global) and Per node, as separate pages. Keys are grouped by namespace (or by node name), click a key to read and edit it, and set or delete keys. Global namespaces and keys can carry notes; the filter searches them, and they are stored in the profile on this computer, never sent to Anedya. Global keys come from one unfiltered `valuestore/scan` ordered by namespace, which returns them ahead of the node keys; node keys are scanned node by node. Node groups show the node's description. Writing a node key goes through the device API (`https://device.ap-in-1.anedya.io/v1/valuestore/setValue`) with that node's connection key, exactly as the device would write it; global keys go through the platform API because devices can't write them.
 - **Variables:** each variable shows points in the last 24 hours and 7 days, how many nodes report it and when data last arrived. Most data and Low or no data panels sit on top, and the table sorts by most data, least data or last data.
-- **Commands, OTA & assets.**
+- **Commands and Firmware** (OTA deployments and assets).
 
 **Device bench** (device API with `Auth-mode: key` and the connection key)
 - Bind, submit data, logs, events, heartbeat.
@@ -34,12 +31,12 @@ The screenshots use generated sample data.
 - Device bench over HTTP or MQTT: every device bench page has a Transport switch. On MQTT the bench keeps one connection to the broker (device ID as client ID and username, connection key as password), opens it on the first send, reconnects when the profile changes, and shows each operation's topic instead of the HTTP path. The telemetry loop and the OTA status buttons use the same switch.
 - Device test suite, over HTTP or MQTT: runs device submissions through about 30 checks in groups: authentication (right and wrong key), submit data (float, string, geo, batches, timestamp 0), round trip (the submitted point, log and heartbeat are read back through the platform API), logs and events, input validation (unknown variable, wrong type, missing fields), latency (min, p50, p95 and max over N submits, plus parallel submits) and, off by default, timestamp edge cases. Each result opens its request in the call log, and the report copies as Markdown or JSON. It writes real data, so point it at a test node. Over MQTT it connects the way the Anedya SDK does: `mqtts://mqtt.ap-in-1.anedya.io:8883`, verified against Anedya Root CA 3 (built into the app from `src-tauri/certs/anedya-root-ca3.pem`, since the broker's chain is not in OS trust stores), the physical device ID as client ID and username, the connection key as password. It subscribes to `$anedya/device/{id}/response` and `.../errors`, publishes each request (QoS 0) to `$anedya/device/{id}/submitdata/json` and the other device topics with a `reqId`, and times the matching reply. The wrong-key check becomes a refused CONNECT. The call log shows each publish with its topic and reply, and copies it as a `mosquitto_pub` command.
 
-**Reference**
-- **Platform API:** all 45 endpoints from the Anedya Platform API reference, with forms built from the published schemas.
+**API and settings**
+- **Endpoints:** all 45 endpoints from the Anedya Platform API reference, with forms built from the published schemas.
 - **Raw request:** any path, any body.
-- **Profiles & keys:** one profile per board or project (API key, node ID, connection key, physical device ID, binding secret, region).
+- **Profiles and keys:** one profile per board or project (API key, node ID, connection key, physical device ID, binding secret, region).
 
-Every request goes into the call log with its status and timing. You can copy any request as `curl`, as raw JSON, or as an escaped C string literal to paste into firmware.
+Every request goes into the call log at the bottom of the window with its status and timing. You can copy any request as `curl`, as raw JSON, or as an escaped C string literal to paste into firmware.
 
 ## Build and run (Linux)
 
@@ -63,7 +60,7 @@ To install it as a desktop app for your user (no sudo), run `./tools/install-des
 
 Each release has `anedya-suite_<version>_amd64.deb` for Ubuntu 22.04 and newer (and derivatives such as Pop!_OS and Mint). Open it with the App Center or Software, or run `sudo apt install ./anedya-suite_<version>_amd64.deb`; apt installs everything it needs (WebKitGTK, GTK and polkit).
 
-Once installed from the package, the app updates itself. It checks GitHub for a newer release when it starts and every six hours, shows a banner when one is out, and **Update now** on the Updates page (Reference, 3.4) downloads the package, checks it against its `.sha256`, asks for your password in the system dialog and installs it with apt, which also adds any new dependency. **Restart** then opens the new version. The package ships a small root helper, `/usr/lib/anedya-suite/apply-update`, with its own polkit action; it only installs an `anedya-suite` package.
+Once installed from the package, the app updates itself. It checks GitHub for a newer release when it starts and every six hours, shows a banner when one is out, and **Update now** on the Updates page (under Settings) downloads the package, checks it against its `.sha256`, asks for your password in the system dialog and installs it with apt, which also adds any new dependency. **Restart** then opens the new version. The package ships a small root helper, `/usr/lib/anedya-suite/apply-update`, with its own polkit action; it only installs an `anedya-suite` package.
 
 No GitHub account or token is needed. If GitHub's hourly limit for anonymous requests gets in the way, you can paste a token on the Updates page (stored in the config folder as `github-token`, mode 0600, sent only to api.github.com); without one, the GitHub CLI's login is used if it is installed and logged in. On Windows the same page reports new versions and opens the release page.
 
@@ -99,7 +96,11 @@ Profiles and the node cache are saved under `~/.config/io.anedya.suite/` (`profi
 ## Layout
 
 - `src-tauri/src/main.rs`: HTTP to Anedya, local storage, OTA download and digests.
-- `ui/`: the interface (`index.html`, `app.css`, `app.js`). No build step.
+- `ui/`: the interface. No build step. `app.js` holds the pages and API calls, `views.js` the navigation, node page and overview, `menu.js` the dropdown menu, and `bits.js` and `gradient-ascii.js` the sidebar branches, hourly chart and header animation. `start.js` loads last and starts the app.
 - `ui/catalog.js`: generated from `tools/openapi/` by `python3 tools/gen_catalog.py`.
 
 Opening `ui/index.html` in a normal browser shows a preview with synthetic data. That's useful for UI work and never touches Anedya.
+
+## Third-party parts
+
+The interface includes modified parts of [React Bits](https://github.com/DavidHDev/react-bits) (MIT + Commons Clause) and the fonts Google Sans and Geist Mono (SIL Open Font License). Their licences are in `ui/licenses/`.

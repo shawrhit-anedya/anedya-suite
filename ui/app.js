@@ -45,8 +45,6 @@ const ICONS = {
   eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   trash: '<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/>',
-  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/>',
-  moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/>',
   log: '<path d="M4 5h16M4 10h16M4 15h10M4 20h7"/>',
   play: '<path d="M7 5v14l12-7z"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="1"/>',
@@ -57,6 +55,23 @@ const ICONS = {
   chevron: '<path d="M9 6l6 6-6 6"/>',
   chip: '<rect x="6" y="6" width="12" height="12" rx="1.5"/><path d="M9 2.5V6M15 2.5V6M9 18v3.5M15 18v3.5M2.5 9H6M2.5 15H6M18 9h3.5M18 15h3.5"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16v4Z"/>',
+  updown: '<path d="m8 10 4-4 4 4M8 14l4 4 4-4"/>',
+  fold: '<path d="m7 10 5 5 5-5"/>',
+  grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="1"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><rect x="3.5" y="13.5" width="7" height="7" rx="1"/><rect x="13.5" y="13.5" width="7" height="7" rx="1"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 6 5 12 0 18c-5-6-5-12 0-18"/>',
+  db: '<ellipse cx="12" cy="5.5" rx="8" ry="2.8"/><path d="M4 5.5v13c0 1.6 3.6 2.8 8 2.8s8-1.2 8-2.8v-13M4 12c0 1.6 3.6 2.8 8 2.8s8-1.2 8-2.8"/>',
+  term: '<path d="m5 8 4 4-4 4M12 17h7"/>',
+  pkg: '<path d="M12 3 4 7v10l8 4 8-4V7zM4 7l8 4 8-4M12 11v10"/>',
+  chart: '<path d="M4 4v16h16M8 14l3-4 3 3 5-6"/>',
+  link: '<path d="m9 15 6-6M11 6l1-1a4 4 0 0 1 6 6l-1 1M13 18l-1 1a4 4 0 0 1-6-6l1-1"/>',
+  up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  pulse: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
+  loop: '<path d="M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4"/>',
+  check: '<path d="m9 11 3 3 8-8M20 12v7H4V5h11"/>',
+  tick: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  book: '<path d="M5 4h14v16H5zM9 4v16"/>',
+  code: '<path d="m8 8-4 4 4 4M16 8l4 4-4 4"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 8-8M16 7l3 3"/>',
 };
 function icon(name) {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -117,7 +132,7 @@ const DEFAULT_PROFILE = () => ({
   id: uid(), name: 'Bench board', region: 'ap-in-1', deviceHost: '', platformHost: '', mqttHost: '',
   apiKey: '', nodeId: '', connKey: '', deviceId: '', bindingSecret: '',
 });
-let S = { profiles: [DEFAULT_PROFILE()], active: null, theme: 'auto', logOpen: true, values: {}, page: 'dash', nodeFilter: 'all', nodeSort: 'best' };
+let S = { profiles: [DEFAULT_PROFILE()], active: null, values: {}, page: 'dash', nodeFilter: 'all', nodeSort: 'best' };
 let NODES = {};          // per profile id: { syncedAt, list: [details], health: {id: {...}}, healthAt }
 let VARS = {};           // per profile id: [variables]
 const LOG = [];
@@ -249,14 +264,17 @@ async function benchDev(path, body, meta = {}) {
   }
   return e;
 }
+const segCtl = (label, items, cur, pick, opts = {}) => h('div.seg', { class: opts.sm ? 'sm' : '', role: 'group', 'aria-label': label },
+  items.map(([k, l]) => h('button', { type: 'button', 'aria-pressed': String(cur === k), disabled: !!opts.disabled, onclick: () => pick(k) }, l)));
+const TRANSPORTS = [['http', 'HTTP'], ['mqtt', 'MQTT']];
+const benchSeg = () => segCtl('Transport', TRANSPORTS, S.benchTransport || 'http', async (k) => { if (k !== 'mqtt' && BENCH_MQ.ok) await benchDisconnect(); S.benchTransport = k; saveState(); renderPage(); });
 function benchBar() {
   const p = prof(); const who = nodeById(p.nodeId); const mq = benchMqtt();
-  const seg = h('div.seg', { role: 'group', 'aria-label': 'Transport' }, [['http', 'HTTP'], ['mqtt', 'MQTT']].map(([k, l]) => h('button', { 'aria-pressed': String((S.benchTransport || 'http') === k), onclick: async () => { if (k !== 'mqtt' && BENCH_MQ.ok) await benchDisconnect(); S.benchTransport = k; saveState(); renderPage(); } }, l)));
   const name = h('b', who ? who.node_name : p.nodeId ? short(p.nodeId) : 'the node behind this connection key');
   const line = !p.connKey ? h('span.nomatch', 'No connection key in this profile. Pick a node on the Nodes page and press "Use as bench device", or paste one under Profiles.')
-    : mq ? (p.deviceId ? ['Acting as ', name, ` over mqtts://${mqttHost()}:8883 as client `, h('code', p.deviceId)] : h('span.nomatch', 'MQTT needs the physical device ID (client ID and username). Add it under Profiles, or use a node from the Nodes page.'))
-    : ['Acting as ', name, ` on ${devHost()}`];
-  const el = h('div.bench-bar', h('div.suite-opts', h('span.k', 'Transport'), seg), h('p.bench-who', line), mq && p.connKey && p.deviceId ? h('div#benchMq') : null);
+    : mq ? (p.deviceId ? h('span', 'Sends as ', name, ` to mqtts://${mqttHost()}:8883, client `, h('code', p.deviceId)) : h('span.nomatch', 'MQTT needs the physical device ID (client ID and username). Add it under Profiles, or use a node from the Nodes page.'))
+    : h('span', 'Sends as ', name, ` to ${devHost()}`);
+  const el = h('div.bench-who', line, mq && p.connKey && p.deviceId ? h('span#benchMq') : null);
   setTimeout(drawBenchStatus, 0);
   return el;
 }
@@ -264,33 +282,39 @@ function drawBenchStatus() {
   const s = $('#benchMq'); if (!s) return; clear(s);
   if (BENCH_MQ.ok) s.append(h('span.pill.good', h('span.pd'), 'Connected'), h('button.btn.sm.ghost', { onclick: benchDisconnect }, 'Disconnect'));
   else if (BENCH_MQ.err) s.append(h('span.pill.warn', h('span.pd'), 'Not connected'), h('span.nomatch', BENCH_MQ.err));
-  else s.append(h('span.pill', h('span.pd'), 'Idle'), h('span.muted', 'Connects on the first send'));
+  else s.append(h('span.pill', h('span.pd'), 'Idle'), h('span.muted', 'connects on the first send'));
 }
 
 function renderLog() {
   const list = clear($('#logList'));
   $('#logCount').textContent = LOG.length ? `${LOG.length}` : '';
-  if (!LOG.length) { list.append(h('div.log-empty', 'Every request you send lands here with its status and timing. Click one to see the exact bytes on the wire.')); }
+  $('#logClear').hidden = !LOG.length;
+  if (!LOG.length) list.append(h('div.log-empty', 'Requests you send appear here. Click one to see exactly what went over the wire.'));
+  else list.append(h('div.log-row.hd', h('span', 'Time'), h('span.tg', 'API'), h('span', 'Path'), h('span', 'Status'), h('span', 'Duration'), h('span.dt', 'Detail')));
   for (const e of LOG.slice(0, 250)) {
-    const st = e.res && e.res.status ? e.res.status : 'ERR';
-    list.append(h('button.log-row', { class: (e.ok ? '' : 'bad') + (selectedLog === e.id ? ' sel' : ''), onclick: () => { selectedLog = e.id; renderLog(); renderLogDetail(); } },
+    const detail = !e.ok ? errText(e) : e.label !== e.path ? e.label : '';
+    list.append(h('button.log-row', { class: (e.ok ? '' : 'bad') + (selectedLog === e.id ? ' sel' : ''), 'aria-pressed': String(selectedLog === e.id), onclick: () => { selectedLog = selectedLog === e.id ? null : e.id; renderLog(); } },
       h('span.t', clock(e.at)),
-      h('span.p', h('span.tg', e.transport === 'mqtt' ? 'mqtt ' : e.target === 'device' ? 'dev ' : 'api '), e.path.replace('/v1', '')),
-      h('span.s', st),
-      h('span.ms', e.res ? `${e.res.elapsedMs}ms` : '')));
+      h('span.tg', e.transport === 'mqtt' ? 'MQTT' : e.target === 'device' ? 'Device' : 'Platform'),
+      h('span.p', { title: e.path }, e.path),
+      h('span.s', e.res && e.res.status ? e.res.status : 'Error'),
+      h('span', e.res ? `${e.res.elapsedMs} ms` : ''),
+      h('span.dt', { title: detail }, detail)));
   }
   renderLogDetail();
 }
+const copyWire = (e) => [h('button.btn.sm.ghost', { onclick: () => copy(curlOf(e.res), `${e.transport === 'mqtt' ? 'mosquitto_pub' : 'curl'} command copied (includes your key)`) }, e.transport === 'mqtt' ? 'Copy as mosquitto_pub' : 'Copy as curl'),
+  h('button.btn.sm.ghost', { onclick: () => copy(cString(e.res.requestBody), 'Body copied as a C string') }, 'Copy as C string')];
 function renderLogDetail() {
   const d = $('#logDetail'); const e = LOG.find((x) => x.id === selectedLog);
+  const acts = clear($('#logActs'));
   if (!e) { d.hidden = true; return; }
+  add(acts, copyWire(e));
   d.hidden = false; clear(d);
   d.append(h('h3', 'Request'), h('div.url', `${e.res.method} ${e.res.url}`),
     h('pre.code', { html: jsonHtml(tryPretty(e.res.requestBody)) }),
-    h('h3', `Response · ${e.res.status || 'no response'} · ${e.res.elapsedMs} ms`),
-    h('pre.code', { html: e.res.error ? esc(e.res.error) : jsonHtml(tryPretty(e.res.responseBody)) }),
-    h('div.actions', h('button.btn.sm', { onclick: () => copy(curlOf(e.res), e.transport === 'mqtt' ? 'mosquitto_pub command copied' : 'curl command copied') }, icon('copy'), e.transport === 'mqtt' ? 'mosquitto_pub' : 'curl'),
-      h('button.btn.sm', { onclick: () => copy(cString(e.res.requestBody), 'C string copied') }, icon('copy'), 'C string')));
+    h('h3', 'Response', h('span.muted', `${e.res.status || 'no response'}, ${e.res.elapsedMs} ms`)),
+    h('pre.code', { html: e.res.error ? esc(e.res.error) : jsonHtml(tryPretty(e.res.responseBody)) }));
 }
 
 /* ================================================================ rendering of JSON / results */
@@ -324,33 +348,31 @@ const USE = {
   nodeId: ['nodeId', 'Use as profile node'], nodeid: ['nodeId', 'Use as profile node'],
   connectionKey: ['connKey', 'Use as connection key'], deviceId: ['deviceId', 'Use as device ID'],
 };
-function resultView(entry, caption) {
-  const r = entry.res; const box = h('div.resp');
+/* What was sent and what came back, side by side. */
+function resultView(entry) {
+  const r = entry.res;
   const st = r.status ? `${r.status} ${r.statusText || ''}`.trim() : 'No response';
-  const cls = !r.status ? 'bad' : entry.ok ? '' : 'bad';
-  const tabs = ['Table', 'JSON', 'Request'];
-  let tab = entry.json ? 'Table' : 'JSON';
-  const body = h('div');
-  const tabBar = h('div.tabs', { role: 'tablist' });
+  const headers = (r.requestHeaders || []).map(([k, v]) => `${k}: ${k === 'Authorization' ? maskSecret(v) : v}`).join('\n');
+  const reply = h('div'), pick = h('span');
   const draw = () => {
-    clear(tabBar); clear(body);
-    for (const t of tabs) tabBar.append(h('button', { role: 'tab', 'aria-selected': String(t === tab), onclick: () => { tab = t; draw(); } }, t));
-    if (tab === 'Table') body.append(fieldTable(entry.json));
-    if (tab === 'JSON') body.append(h('pre.code', { html: r.error ? esc(r.error) : jsonHtml(tryPretty(r.responseBody)) }));
-    if (tab === 'Request') body.append(
-      h('pre.code', { html: `<span class="h">${esc(r.method)} ${esc(r.url)}\n${(r.requestHeaders || []).map(([k, v]) => esc(`${k}: ${k === 'Authorization' ? maskSecret(v) : v}`)).join('\n')}</span>\n\n${jsonHtml(tryPretty(r.requestBody))}` }),
-      h('div.actions', h('button.btn.sm', { onclick: () => copy(curlOf(r), 'curl command copied (includes your key)') }, icon('copy'), 'Copy curl'),
-        h('button.btn.sm', { onclick: () => copy(cString(r.requestBody), 'Body copied as a C string literal') }, icon('copy'), 'Copy as C string'),
-        h('button.btn.sm', { onclick: () => copy(r.requestBody || '', 'Body copied') }, icon('copy'), 'Copy body')));
+    const tab = entry.json && S.respTab === 'table' ? 'table' : 'json';
+    clear(reply); clear(pick);
+    if (entry.json) pick.append(segCtl('Show response as', [['json', 'JSON'], ['table', 'Table']], tab, (k) => { S.respTab = k; saveState(); draw(); }, { sm: true }));
+    reply.append(tab === 'table' ? fieldTable(entry.json) : h('pre.code', { html: r.error ? esc(r.error) : r.responseBody ? jsonHtml(tryPretty(r.responseBody)) : 'Empty body' }));
   };
-  box.append(h('div.resp-cap', h('span.cap', caption || 'Response'), h('span.status', { class: cls }, st), h('span.muted', `${r.elapsedMs} ms`), h('span.muted', clock(entry.at)), tabBar));
-  if (!entry.ok) box.append(h('div.errata', h('b', r.error ? 'Transport' : 'Rejected'), h('span', errText(entry)),
-    entry.json && entry.json.reasonCode ? h('span.why', 'Check the request fields against the reason above, or switch to JSON to edit the body directly.') : null));
-  box.append(body); draw();
-  return box;
+  draw();
+  return h('div.split',
+    h('div', h('div.resp-cap', h('h3', 'Request'), h('div.push'), copyWire(entry),
+        h('button.icon-btn', { title: 'Copy body', 'aria-label': 'Copy request body', onclick: () => copy(r.requestBody || '', 'Body copied') }, icon('copy'))),
+      h('pre.code', { html: `<span class="h">${esc(`${r.method} ${r.url}`)}${headers ? '\n' + esc(headers) : ''}</span>\n\n${jsonHtml(tryPretty(r.requestBody))}` })),
+    h('div', { 'aria-live': 'polite' }, h('div.resp-cap', h('h3', 'Response'), h('span.status', { class: entry.ok ? '' : 'bad' }, st), h('span.muted', `${r.elapsedMs} ms, ${clock(entry.at)}`), h('div.push'), pick,
+        h('button.icon-btn', { title: 'Copy response', 'aria-label': 'Copy response body', onclick: () => copy(r.error || r.responseBody || '', 'Response copied') }, icon('copy'))),
+      !entry.ok ? h('div.errata', h('b', r.error ? 'Could not send' : 'Rejected'), h('span', errText(entry)),
+        entry.json && entry.json.reasonCode ? h('span.why', 'Check the request fields against the reason above, or switch to JSON to edit the body directly.') : null) : null,
+      reply));
 }
 function fieldTable(json) {
-  if (json == null) return h('div.empty-note', 'Empty or non-JSON body. See the JSON tab.');
+  if (json == null) return h('div.empty-note', 'Empty or non-JSON body.');
   const t = h('table.ftab', h('thead', h('tr', h('th', 'Field'), h('th', 'Type'), h('th', 'Value'))));
   const tb = h('tbody');
   for (const [k, ty, v] of flatten(json)) {
@@ -363,7 +385,7 @@ function fieldTable(json) {
   t.append(tb); return t;
 }
 
-/* ================================================================ field maps (the signature) */
+/* ================================================================ forms */
 
 /* field: {k, t: text|num|sel|bool|area|list|rows|kv|ts|secret, label, cap, opts, def, from, ph, wide, full, req, cols, hint, now} */
 function fieldMap(opId, fields, onChange) {
@@ -410,7 +432,7 @@ function rowsEditor(f, rows, changed) {
         : h('input', { spellcheck: 'false', placeholder: c.ph || '', value: r[c.k] ?? '', oninput: (e) => { r[c.k] = e.target.value; changed(); } }))),
         h('td.x', h('button.icon-btn', { type: 'button', title: 'Remove row', 'aria-label': 'Remove row', onclick: () => { rows.splice(i, 1); changed(); draw(); } }, icon('trash')))));
     });
-    t.append(tb); wrap.append(t);
+    t.append(tb); wrap.append(h('div.rows-box', t));
     wrap.append(h('div.rows-foot', h('button.btn.sm', { type: 'button', onclick: () => { const n = {}; f.cols.forEach((c) => n[c.k] = c.def ?? (c.opts ? c.opts[0] : '')); rows.push(n); changed(); draw(); } }, icon('plus'), 'Add row')));
   };
   draw(); return wrap;
@@ -421,25 +443,26 @@ const list = (x) => (Array.isArray(x) ? x : String(x || '').split(/[\s,]+/).filt
 const prune = (o) => { for (const k of Object.keys(o)) if (o[k] === undefined || o[k] === '' || (typeof o[k] === 'number' && isNaN(o[k]))) delete o[k]; return o; };
 const jsonOr = (s, fb) => { if (typeof s !== 'string') return s ?? fb; if (!s.trim()) return fb; return JSON.parse(s); };
 
-/* An executable operation block. def: {id, n, title, target, path, note, fields, build, after, sendLabel} */
+/* An executable operation block. def: {id, title, target, path, note, fields, build, after, sendLabel} */
 const opUI = {};
 function opBlock(def) {
   const ui = (opUI[def.id] ||= { mode: 'map', last: null });
   const el = h('section.op', { id: 'op-' + def.id });
-  const head = h('div.op-head', h('span.n', def.n || ''), h('h3', def.title), (def.target === 'device' && benchMqtt() ? h('span.route', h('span.verb', 'PUB'), h('code', MQTT_TOPIC[def.path] || def.path)) : h('span.route', h('span.verb', 'POST'), h('code', def.path))));
-  el.append(head);
-  if (def.note) el.append(h('p.op-note', def.note));
-  const area = h('div'); el.append(area);
+  const main = h('div.op-main'); el.append(main);
+  const head = h('div.op-head', h('h3', def.title), (def.target === 'device' && benchMqtt() ? h('span.route', h('span.verb', 'PUB'), h('code', MQTT_TOPIC[def.path] || def.path)) : h('span.route', h('span.verb', 'POST'), h('code', def.path))));
+  main.append(head);
+  if (def.note) main.append(h('p.op-note', def.note));
+  const area = h('div'); main.append(area);
   const raw = h('textarea.raw-json', { spellcheck: 'false' });
   const sendBtn = h('button.btn.primary', { onclick: () => run() }, icon('send'), def.sendLabel || 'Send');
-  const seg = h('div.seg', h('button', { 'aria-pressed': 'true', onclick: () => setMode('map') }, 'Field map'), h('button', { 'aria-pressed': 'false', onclick: () => setMode('json') }, 'JSON'));
+  const seg = h('div.seg', h('button', { 'aria-pressed': 'true', onclick: () => setMode('map') }, 'Fields'), h('button', { 'aria-pressed': 'false', onclick: () => setMode('json') }, 'JSON'));
   const extra = h('div.actions-extra');
   const out = h('div');
   const buildBody = () => (ui.mode === 'json' ? JSON.parse(raw.value || '{}') : def.build ? def.build(vals(def.id), prof()) : {});
   function setMode(m) {
     if (m === 'json') { try { raw.value = JSON.stringify(def.build ? def.build(vals(def.id), prof()) : {}, null, 2); raw.classList.remove('bad'); } catch (e) { raw.value = '{}'; toast(String(e.message || e)); } }
     ui.mode = m; seg.children[0].setAttribute('aria-pressed', String(m === 'map')); seg.children[1].setAttribute('aria-pressed', String(m === 'json'));
-    clear(area); area.append(m === 'map' ? (def.fields && def.fields.length ? fieldMap(def.id, def.fields) : h('p.empty-note', 'No body fields. Sends {}')) : raw);
+    clear(area); area.append(m === 'map' ? (def.fields && def.fields.length ? fieldMap(def.id, def.fields) : h('p.empty-note', 'No fields to fill in. Sends an empty body.')) : raw);
   }
   async function run() {
     let body;
@@ -450,8 +473,8 @@ function opBlock(def) {
     ui.last = entry; drawOut();
     if (def.after && entry.ok) { try { def.after(entry.json, entry, extra); } catch (e) { console.error(e); } }
   }
-  function drawOut() { clear(out); if (ui.last) out.append(resultView(ui.last, `Table ${def.n || ''} Response`)); }
-  el.append(h('div.actions', sendBtn, h('span.kbd', 'Ctrl+Enter'), h('div.push'), seg), extra, out);
+  function drawOut() { clear(out); if (ui.last) out.append(resultView(ui.last)); }
+  main.append(h('div.actions', sendBtn, h('span.kbd', 'Ctrl Enter'), h('div.push'), seg), extra); el.append(out);
   el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); } });
   setMode(ui.mode); drawOut();
   el.run = run;
@@ -510,93 +533,79 @@ function rangeToggle(list, idx, last, on, set, keyOf) {
 
 const PAGES = {};
 const RAIL = [
-  { group: 'Command centre', items: [['dash', 'Overview'], ['nodes', 'Nodes'], ['vs-global', 'Global ValueStore'], ['vs-node', 'Node ValueStore'], ['commands', 'Commands'], ['ota', 'OTA & assets'], ['variables', 'Variables']] },
-  { group: 'Device bench', items: [['d-bind', 'Bind device'], ['d-data', 'Submit data'], ['d-logs', 'Logs & events'], ['d-hb', 'Heartbeat'], ['d-ota', 'OTA client'], ['d-cmd', 'Command client'], ['d-vs', 'ValueStore client'], ['d-sim', 'Telemetry loop'], ['d-test', 'Device test suite']] },
-  { group: 'Reference', items: [['explorer', 'Platform API'], ['raw', 'Raw request'], ['profiles', 'Profiles & keys'], ['updates', 'Updates']] },
+  { group: 'Command centre', items: [['dash', 'Overview', 'grid'], ['nodes', 'Nodes', 'chip'], ['vs-global', 'Global ValueStore', 'globe'], ['vs-node', 'Node ValueStore', 'db'], ['commands', 'Commands', 'term'], ['ota', 'OTA & assets', 'pkg'], ['variables', 'Variables', 'chart']] },
+  { group: 'Device bench', items: [['d-bind', 'Bind device', 'link'], ['d-data', 'Submit data', 'up'], ['d-logs', 'Logs & events', 'log'], ['d-hb', 'Heartbeat', 'pulse'], ['d-ota', 'OTA client', 'down'], ['d-cmd', 'Command client', 'term'], ['d-vs', 'ValueStore client', 'db'], ['d-sim', 'Telemetry loop', 'loop'], ['d-test', 'Device test suite', 'check']] },
+  { group: 'Reference', items: [['explorer', 'Platform API', 'book'], ['raw', 'Raw request', 'code'], ['profiles', 'Profiles & keys', 'key'], ['updates', 'Updates', 'sync']] },
 ];
 const PAGE_GROUP = {}; RAIL.forEach((g) => g.items.forEach(([id]) => PAGE_GROUP[id] = g.group));
 
 function go(page, arg) {
   S.page = page; S.pageArg = arg; saveState();
-  renderRail(); renderPage(); renderUpBanner();
+  applyLog(); renderRail(); renderPage(); renderUpBanner();
   $('#doc').scrollTop = 0;
 }
 function renderRail() {
   const rail = clear($('#rail'));
-  RAIL.forEach((g, gi) => {
-    rail.append(h('h2', h('span.n', `§${gi + 1}`), g.group));
-    g.items.forEach(([id, title], ii) => {
-      const calls = LOG.filter((e) => e.section === id);
-      const errs = calls.filter((e) => !e.ok).length;
+  const pending = ((nodeCache().dash || {}).counts || {}).pending;
+  for (const g of RAIL) {
+    rail.append(h('h2', g.group));
+    for (const [id, title, ic] of g.items) {
+      const errs = LOG.filter((e) => e.section === id && !e.ok).length;
       const on = S.page === id || (S.page === 'node' && id === 'nodes');
-      const right = id === 'd-sim' && SIM.timer ? h('span.live', 'running')
-        : id === 'd-test' && TS.running ? h('span.live', 'running')
+      const right = (id === 'd-sim' && SIM.timer) || (id === 'd-test' && TS.running) ? h('span.c', 'running')
+        : errs ? h('span.c.err', { title: `${errs} failed call${errs === 1 ? '' : 's'} in the log` }, `${errs} failed`)
         : id === 'nodes' && nodeCache().list.length ? h('span.c', nodeCache().list.length)
-        : calls.length ? h('span.c', { class: errs ? 'err' : '' }, errs ? `${errs}/${calls.length}` : calls.length) : h('span');
-      rail.append(h('a', { href: '#', class: on ? 'on' : '', onclick: (e) => { e.preventDefault(); go(id); } }, h('span.n', `${gi + 1}.${ii + 1}`), title, right));
-    });
-  });
+        : id === 'commands' && pending ? h('span.c', { title: 'Pending commands' }, pending) : null;
+      rail.append(h('a', { href: '#', class: on ? 'on' : '', 'aria-current': on ? 'page' : null, onclick: (e) => { e.preventDefault(); go(id); } }, icon(ic), h('span.tt', title), right));
+    }
+  }
+  const cur = rail.querySelector('a.on'); if (cur) cur.scrollIntoView({ block: 'nearest' });
 }
-function secNo(id) { for (let gi = 0; gi < RAIL.length; gi++) { const ii = RAIL[gi].items.findIndex(([x]) => x === id); if (ii >= 0) return `${gi + 1}.${ii + 1}`; } return ''; }
-function pageHead(id, title, desc) {
-  return [h('div.page-head', h('span.n', secNo(id)), h('h1', title)), desc ? h('p.page-desc', { html: desc }) : null];
+function pageHead(id, title, desc, ...acts) {
+  return [h('div.page-head', h('h1', title), acts), desc ? h('p.page-desc', { html: desc }) : null];
 }
 let lastRendered = null;
-const REDUCED = matchMedia('(prefers-reduced-motion: reduce)');
 function renderPage() {
   const page = clear($('#page'));
   const fn = PAGES[S.page] || PAGES.dash;
-  page.classList.toggle('wide', ['dash', 'nodes', 'node', 'vs-global', 'vs-node', 'commands', 'ota', 'variables', 'd-test'].includes(S.page));
   const key = `${S.page}:${S.pageArg || ''}`;
   const fresh = key !== lastRendered; lastRendered = key;
   add(page, [fn(S.pageArg)]);
-  if (fresh) { page.classList.remove('enter'); void page.offsetWidth; page.classList.add('enter'); $('#doc').scrollTop = 0; }
-  countUp(page);
-}
-/* Numbers marked with data-count tick up from 0 the first time they appear. */
-const COUNTED = new Set();
-function countUp(root) {
-  for (const el of root.querySelectorAll('[data-count]')) {
-    const to = Number(el.dataset.count), id = el.dataset.countId || '';
-    if (!isFinite(to) || REDUCED.matches || (id && COUNTED.has(id))) continue;
-    if (id) COUNTED.add(id);
-    const t0 = performance.now(), dur = 900, fmt = (n) => Math.round(n).toLocaleString();
-    // The final value is always written by the timer, even if frames never run (hidden window).
-    let done = false;
-    const finish = () => { done = true; el.textContent = fmt(to); };
-    const step = (t) => { if (done) return; const k = Math.max(0, Math.min(1, (t - t0) / dur)); el.textContent = fmt(to * (1 - Math.pow(2, -10 * k))); if (k < 1) requestAnimationFrame(step); else finish(); };
-    requestAnimationFrame(step); setTimeout(finish, dur + 80);
-  }
+  if (fresh) $('#doc').scrollTop = 0;
 }
 
-/* ================================================================ header */
+/* ================================================================ sidebar head, call log panel */
 
 function renderHead() {
   const sel = clear($('#profileSel'));
   for (const p of S.profiles) sel.append(h('option', { value: p.id, selected: p.id === S.active }, p.name || 'Untitled'));
   const p = prof();
-  $('#metaRegion').textContent = p.region || 'ap-in-1';
   const n = p.nodeId ? nodeById(p.nodeId) : null;
-  $('#metaNode').textContent = n ? (n.node_name || short(p.nodeId)) : p.nodeId ? short(p.nodeId) : 'none';
-  const dots = clear($('#credDots'));
-  for (const [k, l] of [['apiKey', 'API key'], ['connKey', 'Conn key'], ['deviceId', 'Device ID']]) dots.append(h('span.cred', { class: p[k] ? 'on' : '', title: p[k] ? `${l} set` : `${l} missing` }, l));
-  const dark = document.documentElement.dataset.theme === 'dark';
-  clear($('#themeBtn')).append(icon(dark ? 'sun' : 'moon'));
-  clear($('#logBtn')).append(icon('log'));
-  $('#logBtn').setAttribute('aria-pressed', String(S.logOpen));
-  if (PREVIEW && !$('.preview-tag')) $('.brand').append(h('span.preview-tag', 'Preview, synthetic data'));
+  const bench = n ? n.node_name || short(p.nodeId) : p.nodeId ? short(p.nodeId) : '';
+  $('#metaProfile').textContent = p.name || 'Untitled';
+  $('#metaRegion').textContent = (p.region || 'ap-in-1') + (bench ? ` · ${bench}` : '');
+  $('#profilePick').title = bench ? `Bench device: ${bench}` : '';
+  if (!$('#profilePick > .i')) $('#profilePick').append(icon('updown'));
+  const missing = [['apiKey', 'API key'], ['connKey', 'connection key'], ['deviceId', 'device ID']].filter(([k]) => !p[k]).map(([, l]) => l);
+  $('#credMiss').hidden = !missing.length;
+  $('#credMiss').textContent = `Not set: ${missing.join(', ')}`;
+  if (!$('#logBtn > .i')) $('#logBtn').append(icon('fold'));
+  if (PREVIEW && !$('.preview-tag')) $('.side-top').append(h('span.preview-tag', 'Preview, synthetic data'));
 }
-function applyTheme() {
-  const dark = S.theme === 'dark' || (S.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-}
+/* The call log starts folded. The choice is remembered separately for pages where you
+   send requests and pages where you look things up. */
+const logArea = () => (PAGE_GROUP[S.page] === 'Device bench' || S.page === 'explorer' || S.page === 'raw' ? 'send' : 'view');
+const logOpen = () => (S.logPanel || {})[logArea()] ?? false;
+function setLog(open) { (S.logPanel ||= {})[logArea()] = open; applyLog(); saveState(); }
 function applyLog() {
-  const sh = $('#shell');
-  sh.classList.toggle('log-hidden', !S.logOpen);
-  sh.classList.toggle('log-open', S.logOpen);
+  const open = logOpen();
+  $('#shell').classList.toggle('log-hidden', !open);
+  for (const b of [$('#logBtn'), $('#logToggle')]) b.setAttribute('aria-expanded', String(open));
+  $('#logBtn').title = open ? 'Fold the call log' : 'Open the call log';
+  $('#logBtn').setAttribute('aria-label', $('#logBtn').title);
 }
 
-/* ================================================================ 1.1 Overview dashboard */
+/* ================================================================ Overview */
 
 /* Everything here is built from calls verified against the live API:
    health/status (who is online, last heartbeat), health/stats (daily heartbeats, seconds),
@@ -613,7 +622,7 @@ async function loadDash(opts = {}) {
   if (dashLoading) return dashLoading;
   const quiet = !!opts.quiet;
   const prev = dashCache();
-  const light = quiet && prev && prev.heavyAt && Date.now() - prev.heavyAt < DASH_HEAVY_MS;
+  const light = quiet && prev && prev.hours && prev.heavyAt && Date.now() - prev.heavyAt < DASH_HEAVY_MS;
   const note = quiet ? () => {} : setDashNote;
   if (quiet) setDashNote('Refreshing…');
   dashLoading = (async () => {
@@ -623,21 +632,9 @@ async function loadDash(opts = {}) {
     if (!c.list.length) return;
     note('Checking device health…'); await checkHealth();
     const now = Date.now(), nowS = Math.floor(safeNow() / 1000);
-    const d = { at: now, heavyAt: light ? prev.heavyAt : now, hb: [], vars: [], nodeLast: {}, points24: 0, pointsSeries: 0, pointsCapped: false, counts: {} };
+    const d = { at: now, heavyAt: light ? prev.heavyAt : now, vars: [], nodeLast: {}, points24: 0, pointsSeries: 0, pointsCapped: false, hours: Array(24).fill(0), counts: {} };
 
-    // daily heartbeats for the last 14 days, from nodes that have ever sent one
-    const seen = light ? [] : c.list.filter((n) => c.health[n.nodeid] != null).map((n) => n.nodeid);
-    const days = new Map();
     let k = 0;
-    await pool(seen, 6, async (id) => {
-      const e = await api('/v1/health/stats', { node: id, from: nowS - 14 * 86400 }, { section: 'dash', quiet: true });
-      if (e.ok) for (const r of e.json.data || []) {
-        const day = Math.floor(toMs(r.timestamp) / 864e5);
-        const x = days.get(day) || { day, count: 0, nodes: 0 }; x.count += r.hbCount || 0; if (r.hbCount > 0) x.nodes++; days.set(day, x);
-      }
-      note(`Reading heartbeat history ${++k} of ${seen.length}…`);
-    });
-    d.hb = light ? prev.hb : [...days.values()].sort((a, b) => a.day - b.day).slice(-14);
 
     // latest point of every variable on every node (data/latest takes at most 50 nodes)
     let vars = []; try { vars = await getVariables(!light); } catch {}
@@ -666,15 +663,16 @@ async function loadDash(opts = {}) {
 
     // data points in the last 24 h, counted from each fresh series (capped for speed)
     const series = light ? [] : fresh.slice(0, 200);
-    if (light) Object.assign(d, { points24: prev.points24, pointsCapped: prev.pointsCapped, pointsSeries: prev.pointsSeries });
+    if (light) Object.assign(d, { hours: prev.hours, hoursCapped: prev.hoursCapped, hoursAt: prev.hoursAt || prev.heavyAt, points24: prev.points24, pointsCapped: prev.pointsCapped, pointsSeries: prev.pointsSeries });
     else { d.pointsCapped = fresh.length > 200; d.pointsSeries = fresh.length; }
     k = 0;
     await pool(series, 8, async ([variable, nid]) => {
       const e = await api('/v1/data/getData', { variable, nodes: [nid], from: nowS - 86400, to: nowS, limit: 5000, order: 'desc' }, { section: 'dash', quiet: true });
-      if (e.ok) { const dd = e.json.data; const raw = Array.isArray(dd) ? dd : dd ? (dd[nid] || Object.values(dd)[0] || []) : []; d.points24 += raw.length; }
+      if (e.ok) { const dd = e.json.data; const raw = Array.isArray(dd) ? dd : dd ? (dd[nid] || Object.values(dd)[0] || []) : []; d.points24 += raw.length; for (const pt of raw) { const b = 23 - Math.floor((now - toMs(pt.timestamp)) / 36e5); if (b >= 0 && b < 24) d.hours[b]++; } if (raw.length >= 5000) d.hoursCapped = true; }
       if (++k % 10 === 0) note(`Counting data points ${k} of ${series.length}…`);
     });
 
+    if (PREVIEW && !light) { const day = [4, 3, 3, 5, 8, 11, 12, 10, 11, 9, 10, 12, 11, 8, 7, 9, 5, 1, 6, 9, 10, 12, 11, 9]; d.hours = d.hours.map((v, i) => Math.round(9960 * day[i] / 10)); d.points24 = d.hours.reduce((x, y) => x + y, 0); }
     // platform counts
     note('Reading platform counts…');
     const [cmd, assets, deps] = await Promise.all([
@@ -699,12 +697,9 @@ async function loadDash(opts = {}) {
 PAGES.dash = () => {
   const c = nodeCache(); const d = dashCache(); const p = prof();
   const wrap = h('div.dash');
-  wrap.append(h('div.dash-head',
-    h('div', h('div.page-head', h('span.n', secNo('dash')), h('h1', 'Overview')),
-      h('p.page-desc', `Fleet health and data activity for ${p.name || 'this profile'} on ${p.region || 'ap-in-1'}.`)),
-    h('div.dash-actions', h('span.muted#dashNote', d ? `Updated ${clock(new Date(d.at))}` : ''),
-      autoRefresh('dash', AR_DASH, () => S.page === 'dash', () => loadDash({ quiet: true })),
-      h('button.btn', { onclick: () => loadDash() }, icon('sync'), 'Refresh'))));
+  add(wrap, pageHead('dash', 'Overview', null, h('span.upd#dashNote', d ? `Updated ${clock(new Date(d.at))}` : ''),
+    autoRefresh('dash', AR_DASH, () => S.page === 'dash', () => loadDash({ quiet: true })),
+    h('button.btn', { onclick: () => loadDash() }, icon('sync'), 'Refresh')));
   if (!p.apiKey) { wrap.append(h('div.dash-empty', h('h3', 'Add your API key to see the overview'), h('p', 'It stays on this machine and is only sent to Anedya.'), h('button.btn.primary', { onclick: () => go('profiles') }, 'Open Profiles & keys'))); return wrap; }
   // Automatic loads wait 60 s after the last attempt, so an empty or failing project never loops.
   const mayLoad = () => !dashLoading && Date.now() - (runState().dashTriedAt || 0) > 60e3;
@@ -718,100 +713,45 @@ PAGES.dash = () => {
 
   const n = statusCounts();
   const never = n.never + n.unknown;
-  const bound = c.list.filter((x) => x.bindingstatus).length;
-
-  /* fleet hero */
-  const seg = (key, v, cls) => v ? h('button.fseg', { class: cls, style: { flexGrow: String(v) }, title: `${STATUS_LABEL[key]}: ${v}`, onclick: () => { S.nodeFilter = key; saveState(); go('nodes'); } }) : null;
-  const legend = (key, v, cls, hint) => h('button.fleg', { onclick: () => { S.nodeFilter = key; saveState(); go('nodes'); } },
-    h('span.sw', { class: cls }), h('span.fl-k', STATUS_LABEL[key]), h('span.fl-v', { 'data-count': String(v), 'data-count-id': `fl-${key}` }, String(v)), h('span.fl-p', n.all ? `${Math.round((v / n.all) * 100)}%` : ''), hint ? h('span.fl-h', hint) : null);
-  wrap.append(h('section.hero',
-    h('div.hero-main',
-      h('div.hero-v', h('b', { 'data-count': String(n.all), 'data-count-id': 'hero' }, String(n.all)), h('span', n.all === 1 ? 'device' : 'devices')),
-      h('div.hero-sub', `${bound} bound · ${n.all ? Math.round((n.online / n.all) * 100) : 0}% online now`)),
-    h('div.hero-fleet',
-      h('div.fbar', seg('online', n.online, 'on'), seg('offline', n.offline, 'off'), seg('never', never, 'never')),
-      h('div.flegs', legend('online', n.online, 'on', 'contact in 5 min'), legend('offline', n.offline, 'off', 'has a last heartbeat'), legend('never', never, 'never', 'no heartbeat')))));
-
-  if (!d) { if (mayLoad()) setTimeout(() => loadDash(), 0); wrap.append(h('p.empty-note', runState().dashErr && !dashLoading ? `Activity failed to load: ${runState().dashErr}` : 'Reading activity…')); return wrap; }
-  if (!COUNTED.has('dash-in')) { COUNTED.add('dash-in'); wrap.classList.add('dash-in'); }
+  if (!d) {
+    if (mayLoad()) setTimeout(() => loadDash(), 0);
+    wrap.append(h('div.dgrid.lead'));
+    return wrap;
+  }
   if (Date.now() - d.at > 10 * 60e3 && mayLoad()) setTimeout(() => loadDash(), 0);
 
-  /* KPI row */
+  if (!d.hours && mayLoad()) setTimeout(() => loadDash({ quiet: true }), 0);   // saved by a version without hourly counts
+  /* totals */
   const vars24 = d.vars.filter((v) => v.n24 > 0).length;
   const active24 = Object.values(d.nodeLast).filter((t) => Date.now() - t < 864e5).length;
-  const kpi = (k, v, hint, onclick) => { const num = Number(String(v).replace(/,/g, '')); return h(onclick ? 'button.kpi.link' : 'div.kpi', { onclick }, h('div.kpi-k', k), h('div.kpi-v', isFinite(num) && v !== '—' ? { 'data-count': String(num), 'data-count-id': `kpi-${k}` } : null, v), hint ? h('div.kpi-h', hint) : null); };
+  const kpi = (k, v, hint, onclick) => h(onclick ? 'button.kpi' : 'div.kpi', { onclick }, h('div.kpi-k', k), h('div.kpi-v', v), h('div.kpi-h', hint || '\u00a0'));
   const bytes = (b) => b == null ? '' : b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.round(b / 1e3)} kB`;
   wrap.append(h('div.kpis',
-    kpi('Data points', d.points24.toLocaleString(), d.pointsCapped ? `24 h, sampled from 200 series` : `24 h, ${d.pointsSeries} series`),
-    kpi('Active nodes', String(active24), `of ${n.all}, in 24 h`),
-    kpi('Live variables', `${vars24}`, `of ${d.counts.variables}, in 24 h`, () => go('variables')),
-    kpi('Pending cmds', d.counts.pending == null ? '—' : String(d.counts.pending), 'waiting for devices', () => go('commands')),
-    kpi('OTA assets', d.counts.assets == null ? '—' : String(d.counts.assets), [bytes(d.counts.storage), d.counts.activeDeps ? ` · ${d.counts.activeDeps} live` : ''].join(''), () => go('ota'))));
+    kpi('Data points, 24 h', d.points24.toLocaleString(), d.pointsCapped ? 'sampled from 200 series' : `${d.pointsSeries} series`),
+    kpi('Active nodes, 24 h', String(active24), `of ${n.all}`),
+    kpi('Live variables, 24 h', String(vars24), `of ${d.counts.variables}`, () => go('variables')),
+    kpi('Pending commands', d.counts.pending == null ? '—' : d.counts.pending.toLocaleString(), 'waiting for devices', () => go('commands')),
+    kpi('OTA assets', d.counts.assets == null ? '—' : String(d.counts.assets), [bytes(d.counts.storage), d.counts.activeDeps ? `${d.counts.activeDeps} live` : ''].filter(Boolean).join(', '), () => go('ota'))));
 
-  /* charts */
-  wrap.append(h('div.dgrid',
-    h('section.dcard.span2', h('div.dcard-h', h('h3', 'Heartbeats per day'), h('span.muted', 'last 14 days, all nodes')), hbChart(d.hb)),
-    h('section.dcard', h('div.dcard-h', h('h3', 'Last seen'), h('span.muted', 'time since the last heartbeat')), lastSeenBars())));
+  wrap.append(h('div.dgrid.lead'));
 
   /* activity lists */
   const topVars = d.vars.filter((v) => v.last).sort((a, b) => b.n24 - a.n24 || b.last - a.last).slice(0, 8);
   const maxN = Math.max(1, ...topVars.map((v) => v.n24));
   const recent = Object.entries(d.nodeLast).sort((a, b) => b[1] - a[1]).slice(0, 8);
   wrap.append(h('div.dgrid',
-    h('section.dcard', h('div.dcard-h', h('h3', 'Busiest variables'), h('span.muted', 'nodes reporting in 24 h')),
-      topVars.length ? h('div.vbars', topVars.map((v) => h('div.vbar',
-        h('div.vb-name', h('b', v.name || v.variable), h('code', v.variable)),
-        h('div.vb-track', h('div.vb-fill', { style: { width: `${(v.n24 / maxN) * 100}%` } })),
-        h('div.vb-n', String(v.n24)),
-        h('div.vb-t', ago(v.last))))) : h('p.empty-note', 'No variable has data yet.')),
     h('section.dcard', h('div.dcard-h', h('h3', 'Recently sending data'), h('span.muted', 'latest data point per node')),
-      recent.length ? h('div.rlist', recent.map(([id, t]) => { const nd = nodeById(id) || {}; const st = nodeStatus(id);
-        return h('button.ritem', { onclick: () => go('node', id) }, h('span.dot', { class: st === 'online' ? 'on' : st === 'offline' ? 'off' : '' }),
-          h('span.r-main', h('b', nd.node_name || short(id)), h('span', nd.node_desc || '')), h('span.r-t', { class: Date.now() - t < 600e3 ? 'fresh' : '' }, ago(t))); })) : h('p.empty-note', 'No node has sent data yet.'))));
+      recent.length ? recent.map(([id, t]) => { const nd = nodeById(id) || {};
+        return h('button.ritem', { onclick: () => go('node', id) }, h('b', nd.node_name || short(id)), h('span.ds', nd.node_desc || ''), h('span.tm', ago(t))); }) : h('p.empty-note', 'No node has sent data yet.')),
+    h('section.dcard', h('div.dcard-h', h('h3', 'Busiest variables'), h('span.muted', 'nodes reporting in 24 h')),
+      topVars.length ? topVars.map((v) => h('div.vbar', { title: `${v.variable}, last data ${ago(v.last)}` },
+        h('span.vb-name', v.name || v.variable, v.name && v.name !== v.variable ? h('code', v.variable) : null),
+        h('span', h('span.vb-fill', { style: { width: v.n24 ? `max(3px, ${(v.n24 / maxN) * 100}%)` : '0' } })),
+        h('span.vb-n', String(v.n24)))) : h('p.empty-note', 'No variable has data yet.'))));
   return wrap;
 };
 
-function lastSeenBars() {
-  const c = nodeCache(); const now = Date.now();
-  const B = [['Under 5 min', 300e3], ['Under 1 hour', 36e5], ['Under 24 hours', 864e5], ['Under 7 days', 6048e5], ['Under 30 days', 2592e6], ['Older', Infinity]];
-  const counts = B.map(() => 0); let never = 0;
-  for (const n of c.list) { const t = lastSeen(n.nodeid); if (!t) { never++; continue; } const age = now - t; counts[B.findIndex(([, lim]) => age < lim)]++; }
-  const rows = [...B.map(([l], i) => [l, counts[i], i === 0 ? 'on' : 'off']), ['No heartbeat', never, 'never']];
-  const max = Math.max(1, ...rows.map((r) => r[1]));
-  return h('div.lsbars', rows.map(([l, v, cls]) => h('div.lsb', h('span.lsb-k', l), h('span.lsb-track', h('span.lsb-fill', { class: cls, style: { width: v ? `max(4px, ${(v / max) * 100}%)` : '0' } })), h('span.lsb-v', String(v)))));
-}
-
-function hbChart(hb, opts = {}) {
-  const box = h('div.hb');
-  if (!hb.length) { box.append(h('p.empty-note', opts.empty || 'No heartbeat history in the last 14 days.')); return box; }
-  const W = opts.w || 440, H = opts.h || 190, m = { l: 40, r: 6, t: 12, b: 24 };
-  const max = Math.max(1, ...hb.map((x) => x.count));
-  const ticks = niceTicks(0, max, 4); const top = ticks[ticks.length - 1] || max;
-  const bw = (W - m.l - m.r) / hb.length;
-  const NS = 'http://www.w3.org/2000/svg';
-  const el = (t, a = {}, txt) => { const e = document.createElementNS(NS, t); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); if (txt != null) e.textContent = txt; return e; };
-  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, class: 'hbsvg', role: 'img', 'aria-label': opts.label || 'Heartbeats per day over the last 14 days' });
-  const Y = (v) => m.t + (1 - v / top) * (H - m.t - m.b);
-  for (const t of ticks) { svg.append(el('line', { x1: m.l, x2: W - m.r, y1: Y(t), y2: Y(t), class: 'grid' }), el('text', { x: m.l - 8, y: Y(t) + 4, 'text-anchor': 'end', class: 'ax' }, fmtTick(t))); }
-  const tip = h('div.tip', { hidden: true });
-  hb.forEach((x, i) => {
-    const d = new Date(x.day * 864e5);
-    const bx = m.l + i * bw + 2, w = Math.max(2, bw - 4), y = Y(x.count), hgt = H - m.b - y;
-    const g = el('g', { class: 'hbg', tabindex: '0' });
-    g.append(el('rect', { x: m.l + i * bw, y: m.t, width: bw, height: H - m.t - m.b, class: 'hit' }));
-    if (x.count) g.append(el('path', { d: `M${bx},${H - m.b}V${y + 4}q0,-4 4,-4h${w - 8}q4,0 4,4V${H - m.b}Z`, class: 'bar', style: `--i:${i}` }));
-    if ((hb.length - 1 - i) % Math.max(2, Math.ceil(hb.length / 8)) === 0) svg.append(el('text', { x: bx + w / 2, y: H - 8, 'text-anchor': 'middle', class: 'ax' }, `${d.toLocaleString('en', { month: 'short' })} ${d.getDate()}`));
-    const show = () => { tip.hidden = false; clear(tip).append(h('div.tv', `${x.count.toLocaleString()} heartbeats`), h('div.tt', opts.single ? `${d.toDateString()}${x.count ? ` · about one every ${dur(864e5 / x.count)}` : ' · silent'}` : `${d.toDateString()} · ${x.nodes} node${x.nodes === 1 ? '' : 's'} active`)); tip.style.left = `${((bx + w / 2) / W) * 100}%`; tip.style.top = `${(Math.min(y, H - m.b - 20) / H) * 100}%`; };
-    g.addEventListener('pointerenter', show); g.addEventListener('focus', show);
-    g.addEventListener('pointerleave', () => tip.hidden = true); g.addEventListener('blur', () => tip.hidden = true);
-    svg.append(g);
-  });
-  svg.append(el('line', { x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b, class: 'base' }));
-  box.append(svg, tip);
-  return box;
-}
-
-/* ================================================================ 1.1 Nodes: directory + fast search */
+/* ================================================================ Nodes: directory + fast search */
 
 let nodeQuery = '';
 let nodeSel = 0;
@@ -918,16 +858,15 @@ function mark(text, q) {
 
 PAGES.nodes = () => {
   const c = nodeCache(); const p = prof();
-  const input = h('input.search-input', { type: 'search', placeholder: 'Search name, description, device ID, tag, node ID…', value: nodeQuery, spellcheck: 'false', 'aria-label': 'Search nodes' });
+  const input = h('input.search-input', { type: 'search', placeholder: 'Search nodes', value: nodeQuery, spellcheck: 'false', 'aria-label': 'Search nodes' });
   const wrap = h('div',
-    ...pageHead('nodes', 'Nodes', 'Every node in the project, searchable by description, name, physical device ID, tags or UUID. Results come from a local cache, so search is instant; sync to refresh it.'),
-    h('div.searchbar', icon('search'), input, h('span.kbd', 'Ctrl+K'),
-      h('button.btn', { onclick: () => syncNodes() }, icon('sync'), c.syncedAt ? 'Sync' : 'Sync nodes'),
-      h('button.btn', { onclick: () => checkHealth().then(() => toast('Health refreshed')) }, 'Health')),
+    ...pageHead('nodes', 'Nodes', 'Search by name, description, device ID, tag or node ID. Results come from a local copy of the node list; sync to update it.',
+      h('button.btn', { onclick: () => checkHealth().then(() => toast('Health refreshed')) }, 'Check health'),
+      h('button.btn', { onclick: () => syncNodes() }, icon('sync'), 'Sync nodes')),
+    h('div.searchbar', icon('search'), input, h('span.kbd', 'Ctrl K')),
     h('div#nodeTiles'),
-    h('div#nodeCtrl.node-ctrl'),
-    h('div.sync-line', h('span#syncNote', c.syncedAt ? `${c.list.length} nodes · synced ${ago(c.syncedAt)}` : p.apiKey ? 'Not synced yet' : 'Add an API key under Profiles to load nodes'),
-      c.healthAt ? h('span', ` · health ${ago(c.healthAt)} (offline after 5 min without contact)`) : null),
+    h('div.node-bar', h('div.sync-line', h('span#syncNote', c.syncedAt ? `${c.list.length} nodes, synced ${ago(c.syncedAt)}` : p.apiKey ? 'Not synced yet' : 'Add an API key under Profiles to load nodes'),
+      c.healthAt ? h('span', `, health checked ${ago(c.healthAt)}`) : null), h('div#nodeCtrl.node-ctrl')),
     h('div#nodeResults'));
   input.addEventListener('input', () => { nodeQuery = input.value; nodeSel = 0; renderNodeResults(); });
   input.addEventListener('keydown', (e) => {
@@ -947,19 +886,18 @@ function nodeSummary() {
   const c = nodeCache(); if (!c.list.length) return null;
   const n = statusCounts();
   const bound = c.list.filter((x) => x.bindingstatus).length;
-  const tile = (key, v, cls, hint) => h('button.tile', { class: (cls || '') + (S.nodeFilter === key ? ' on' : ''), 'aria-pressed': String(S.nodeFilter === key),
+  const tile = (key, v, cls, hint) => h('button.kpi', { 'aria-pressed': String(S.nodeFilter === key),
     title: key === 'all' ? 'Show all nodes' : `Show only ${STATUS_LABEL[key].toLowerCase()} nodes`,
     onclick: () => { S.nodeFilter = S.nodeFilter === key && key !== 'all' ? 'all' : key; nodeSel = 0; saveState(); renderNodeResults(); } },
-    h('div.k', key === 'all' ? 'All nodes' : STATUS_LABEL[key]), h('div.v', String(v)), hint ? h('div.h', hint) : null);
-  return h('div.tiles', tile('all', n.all, '', `${bound} bound to a device`), tile('online', n.online, 'good', 'contact in the last 5 min'),
-    tile('offline', n.offline, n.offline ? 'warn' : '', 'has a last heartbeat'), tile('never', n.never + n.unknown, 'quiet', c.healthAt ? 'no heartbeat on record' : 'health not checked yet'));
+    h('div.kpi-k', cls == null ? null : h('span.dot', { class: cls }), key === 'all' ? 'All nodes' : STATUS_LABEL[key]), h('div.kpi-v', String(v)), h('div.kpi-h', hint));
+  return h('div.kpis.four', tile('all', n.all, null, `${bound} bound to a device`), tile('online', n.online, 'on', 'contact in the last 5 min'),
+    tile('offline', n.offline, '', 'silent for over 5 min'), tile('never', n.never + n.unknown, null, c.healthAt ? 'no heartbeat on record' : 'health not checked yet'));
 }
 function nodeControls() {
   const sorts = [['best', 'Best match'], ['lastseen', 'Last seen'], ['status', 'Status'], ['name', 'Name']];
   return [h('label.inline-label', 'Sort',
       h('select', { onchange: (e) => { S.nodeSort = e.target.value; saveState(); renderNodeResults(); } }, sorts.map(([v, l]) => h('option', { value: v, selected: S.nodeSort === v }, l)))),
     S.nodeFilter !== 'all' ? h('span.chip', `${STATUS_LABEL[S.nodeFilter]} only`, h('button', { 'aria-label': 'Clear status filter', onclick: () => { S.nodeFilter = 'all'; saveState(); renderNodeResults(); } }, '×')) : null,
-    h('div.push'),
     selectToggle('nodes', () => renderNodeResults(), () => NODE_PICK.clear())];
 }
 const STATUS_RANK = { online: 0, offline: 1, never: 2, unknown: 3 };
@@ -974,10 +912,9 @@ function filteredNodes() {
 }
 function lastSeenCell(n) {
   const st = nodeStatus(n.nodeid), t = lastSeen(n.nodeid);
-  if (st === 'online') return h('td.seen', h('span.seen-on', 'Online'), t ? h('span.seen-t', ago(t)) : null);
-  if (st === 'offline') return h('td.seen', { title: t ? `Last heartbeat ${fmtTime(t)}` : '' }, h('span.seen-off', t ? ago(t) : 'Offline'), t ? h('span.seen-t', fmtTime(t).slice(0, 16)) : null);
-  if (st === 'never') return h('td.seen', h('span.seen-never', 'Never'));
-  return h('td.seen', h('span.seen-never', '…'));
+  if (st === 'online') return h('td.seen', h('b', 'Online'), t ? `, ${ago(t)}` : '');
+  if (st === 'offline') return h('td.seen', { title: t ? `Last heartbeat ${fmtTime(t)}` : '' }, h('b', 'Offline'), t ? `, ${ago(t)}` : '');
+  return h('td.seen', st === 'never' ? 'Never seen' : '…');
 }
 function renderNodeResults() {
   const box = $('#nodeResults'); if (!box) return; clear(box);
@@ -1009,13 +946,13 @@ function renderNodeResults() {
     const on = NODE_PICK.has(n.nodeid);
     tb.append(h('tr', { class: (i === nodeSel ? 'sel' : '') + (on ? ' picked' : ''), onclick: () => go('node', n.nodeid) },
       picking ? h('td.pick', { onclick: (e) => e.stopPropagation() }, selBox(on, `Select ${n.node_name || n.nodeid}`, (v, shift) => { rangeToggle(res, i, shift ? nodePickLast : null, v, NODE_PICK, (x) => x.nodeid); nodePickLast = i; redraw(); })) : null,
-      h('td', dot), h('td.nm', { html: mark(n.node_name || '(unnamed)', nodeQuery) }),
-      h('td.ds', h('div', { html: mark(n.node_desc || '', nodeQuery) }), (n.tags || []).length ? h('div.tg', (n.tags || []).slice(0, 4).map((t) => h('span.tag', { html: mark(`${t.key}: ${t.value}`, nodeQuery) }))) : null),
+      h('td.st', dot), h('td.nm', { html: mark(n.node_name || '(unnamed)', nodeQuery) }),
+      h('td.ds', { title: [n.node_desc, ...(n.tags || []).map((t) => `${t.key}: ${t.value}`)].filter(Boolean).join('\n') }, h('div.in', h('div', { html: mark(n.node_desc || '', nodeQuery) }), (n.tags || []).length ? h('div.tg', (n.tags || []).slice(0, 3).map((t) => h('span.tag', { html: mark(`${t.key}: ${t.value}`, nodeQuery) }))) : null)),
       lastSeenCell(n),
-      h('td.mono', { html: mark(n.deviceId || '', nodeQuery) }),
+      h('td.mono.dev', { html: mark(n.deviceId || '', nodeQuery) }),
       h('td.mono.id', { html: mark(short(n.nodeid), nodeQuery) })));
   });
-  t.append(tb); box.append(t);
+  t.append(tb); box.append(h('div.tcard', t));
   if (res.length > 300) box.append(h('p.empty-note', `Showing 300 of ${res.length}. Narrow the search to see the rest.`));
   if (!NODE_PICK.size) { const sel = tb.children[nodeSel]; if (sel) sel.scrollIntoView({ block: 'nearest' }); }
 }
@@ -1027,9 +964,11 @@ PAGES.node = (id) => {
   const p = prof();
   const wrap = h('div.cockpit');
   const isBench = p.nodeId === id;
-  wrap.append(h('button.btn.ghost.back', { onclick: () => go('nodes') }, icon('back'), 'All nodes'),
-    h('div.page-head', h('span.n', secNo('nodes')), h('h1', n.node_name || short(id)), h('span#nodePill', statusPill(health(id)))),
-    n.node_desc ? h('p.page-desc', n.node_desc) : null);
+  wrap.append(h('button.btn.sm.ghost.back', { onclick: () => go('nodes') }, icon('back'), 'All nodes'));
+  add(wrap, [h('div.page-head', h('h1', n.node_name || short(id)), h('span#nodePill', statusPill(health(id))),
+    h('button.btn', { onclick: async () => { const e = await api('/v1/node/details', { nodes: [id] }); if (e.ok && e.json.data && e.json.data[id]) { Object.assign(n, e.json.data[id], { _hay: null }); if (!nodeById(id)) nodeCache().list.push(n); saveNodes(); go('node', id); } else toast(errText(e)); } }, icon('sync'), 'Refresh'),
+    h('button.btn.primary', { disabled: isBench, onclick: () => benchFromNode(n) }, icon('chip'), isBench ? 'Bench device' : 'Use as bench device')),
+    n.node_desc ? h('p.page-desc', n.node_desc) : null]);
   if (p.apiKey) wrap.append(activityStrip(id));
   const hs = health(id);
   const dl = h('dl.spec');
@@ -1042,9 +981,7 @@ PAGES.node = (id) => {
   row('Created', n.created ? `${fmtTime(n.created)} · ${ago(n.created)}` : null);
   row('Modified', n.modified ? `${fmtTime(n.modified)} · ${ago(n.modified)}` : null);
   if ((n.tags || []).length) dl.append(h('dt', 'Tags'), h('dd', n.tags.map((t) => h('span.tag', `${t.key}: ${t.value}`))));
-  wrap.append(h('div.cockpit-top', dl, h('div.cockpit-actions',
-    h('button.btn.primary', { disabled: isBench, onclick: () => benchFromNode(n) }, icon('chip'), isBench ? 'Bench device' : 'Use as bench device'),
-    h('button.btn', { onclick: async () => { const e = await api('/v1/node/details', { nodes: [id] }); if (e.ok && e.json.data && e.json.data[id]) { Object.assign(n, e.json.data[id], { _hay: null }); if (!nodeById(id)) nodeCache().list.push(n); saveNodes(); go('node', id); } else toast(errText(e)); } }, icon('sync'), 'Refresh'))));
+  wrap.append(h('section.sheet.cockpit-top', dl));
 
   wrap.append(h('div.panel-tools', h('button.btn.sm.ghost', { onclick: () => toggleAllPanels(wrap, true) }, 'Expand all'), h('button.btn.sm.ghost', { onclick: () => toggleAllPanels(wrap, false) }, 'Collapse all')));
   wrap.append(panel('Variables', 'Most recently updated first. Click one to chart it.', () => latestPanel(id), { key: 'vars', open: true }));
@@ -1081,7 +1018,7 @@ const ACT_WEEKS = 26;
 const dayKey = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 function activityStrip(id) {
   const st = (opUI['act-' + id] ||= { counts: null, err: null });
-  const box = h('section.act', { 'aria-label': 'Heartbeat activity' });
+  const box = h('section.act.dcard', { 'aria-label': 'Heartbeat activity' });
   const draw = () => {
     clear(box);
     const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -1128,10 +1065,10 @@ function activityStrip(id) {
     const status = !hs.known ? ((nodeCache().hbChecked || {})[id] ? 'never' : 'unknown') : hs.online ? 'online' : 'offline';
     const fact = (k, v, sub, cls) => h('div.act-fact', { class: cls || '' }, h('div.k', k), h('div.v', v), sub ? h('div.s', sub) : null);
     const facts = h('div.act-facts',
-      fact('Last heartbeat', hs.last ? ago(hs.last) : status === 'never' ? 'Never' : '…', hs.last ? (() => { const d = new Date(toMs(hs.last)); return `${d.toLocaleDateString('en', { day: 'numeric', month: 'short' })}, ${clock(d)}`; })() : null, `st-${status}`),
+      fact('Last heartbeat', hs.last ? ago(hs.last) : status === 'never' ? 'Never' : '…', hs.last ? (() => { const d = new Date(toMs(hs.last)); return `${d.toLocaleDateString('en', { day: 'numeric', month: 'short' })}, ${clock(d)}`; })() : null, null),
       fact(`Past ${ACT_WEEKS} weeks`, st.counts ? total.toLocaleString() : '…', st.counts ? `on ${active} of ${days.length} days` : null),
       fact('Usual day', usual ? usual.toLocaleString() : st.counts ? '0' : '…', usual ? `one every ${dur(864e5 / usual)}` : null),
-      fact('Longest silence', st.counts ? (first < 0 ? '—' : gap ? `${gap} day${gap === 1 ? '' : 's'}` : 'None') : '…', first >= 0 ? `since ${days[first].toLocaleDateString('en', { day: 'numeric', month: 'short' })}` : null, gap >= 2 ? 'warn' : ''));
+      fact('Longest silence', st.counts ? (first < 0 ? '—' : gap ? `${gap} day${gap === 1 ? '' : 's'}` : 'None') : '…', first >= 0 ? `since ${days[first].toLocaleDateString('en', { day: 'numeric', month: 'short' })}` : null));
     box.append(h('div.act-in', cal, facts), tip);
     if (st.err) box.append(h('p.act-err', `Heartbeat history unavailable: ${st.err}`));
   };
@@ -1150,8 +1087,8 @@ function activityStrip(id) {
   return box;
 }
 function statusPill(hs) {
-  if (!hs.known) return h('span.pill', nodeCache().healthAt ? 'Never seen' : 'Health unknown');
-  return h('span.pill', { class: hs.online ? 'good' : 'warn' }, h('span.pd'), hs.online ? 'Online' : 'Offline', hs.last ? h('span.pl', ` · ${ago(hs.last)}`) : null);
+  if (!hs.known) return h('span.pill', h('span.pd'), nodeCache().healthAt ? 'Never seen' : 'Health unknown');
+  return h('span.pill', { class: hs.online ? 'good' : 'warn' }, h('span.pd'), hs.online ? 'Online' : 'Offline', hs.last ? h('span.pl', `, ${ago(hs.last)}`) : null);
 }
 function revealBtn(secret) {
   return h('button.use', { onclick: (e) => { const dd = e.target.parentElement; dd.firstChild.textContent = secret; e.target.remove(); } }, 'reveal');
@@ -1214,7 +1151,7 @@ function autoRefresh(kind, choices, root, tick) {
   const shown = () => typeof root === 'function' || root.getClientRects().length > 0;
   const sel = h('select', { 'aria-label': 'Auto refresh interval', onchange: (e) => { mem[kind] = Number(e.target.value); saveState(); arm(); } },
     choices.map(([l, sec]) => h('option', { value: sec, selected: (mem[kind] || 0) === sec }, l)));
-  const el = h('label.ar', { class: (mem[kind] ? 'on' : '') + (run.busy ? ' busy' : '') }, h('span.ar-dot'), h('span', 'Auto'), sel);
+  const el = h('label.ar', { class: (mem[kind] ? 'on' : '') + (run.busy ? ' busy' : '') }, h('span', 'Auto refresh'), sel);
   const arm = () => {
     clearTimeout(run.timer); run.timer = null;
     const gen = ++run.gen;
@@ -1304,10 +1241,10 @@ function latestPanel(id) {
     if (quiet.length) {
       const showQ = st.showQuiet || !!st.q;
       tb.append(h('tr.grp.quiet-head', h('td', { colspan: 5 }, h('button.fold-inline', { 'aria-expanded': String(showQ), onclick: () => { st.showQuiet = !showQ; if (showQ && quiet.some((r) => r.v.variable === st.open)) st.open = null; draw(); } },
-        h('span.fold-chev', icon('chevron')), h('b', `Quiet · ${quiet.length}`), h('span.muted', st.win ? ` no data in the last ${label}` : ' never submitted')))));
+        h('span.fold-chev', icon('chevron')), h('b', `Quiet, ${quiet.length}`), h('span.muted', st.win ? ` no data in the last ${label}` : ' never submitted')))));
       if (showQ) quiet.forEach((r) => { tb.append(row(r)); if (st.open === r.v.variable && r.ts) tb.append(h('tr.chart-row', h('td', { colspan: 5 }, chartFor(r)))); });
     }
-    t.append(tb); tableBox.append(t);
+    t.append(tb); tableBox.append(h('div.tcard', t));
   }
   drawSeg();
   box.append(h('div.vs-bar', q, winSeg, h('button.btn', { onclick: () => load() }, icon('sync'), 'Refresh'), autoRefresh('data', AR_DATA, box, () => load(true)), upd), tableBox, chartBox);
@@ -1327,7 +1264,7 @@ function signalGrid(nodeId, rows, st, redraw) {
     const spark = h('div.spark');
     const card = h('button.signal', { class: (on ? 'on' : '') + (st.bumped && st.bumped.has(r.v.variable) ? ' bump' : ''), 'aria-pressed': String(on), title: `Chart ${r.v.variable}`,
       onclick: () => { st.open = on ? null : r.v.variable; st.keepOpenRow = !on; redraw(); if (!on) setTimeout(() => { const c = document.querySelector('.chart-row'); c && c.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, 30); } },
-      h('div.sig-top', h('span.sig-name', r.v.name || r.v.variable), h('span.sig-age', { class: fresh ? 'fresh' : '' }, fresh ? h('span.live-dot') : null, ago(r.ts))),
+      h('div.sig-top', h('span.sig-name', r.v.name || r.v.variable), h('span.sig-age', { class: fresh ? 'fresh' : '' }, ago(r.ts))),
       h('div.sig-val', val.length > 14 ? val.slice(0, 14) + '…' : val),
       h('div.sig-id', r.v.variable),
       spark);
@@ -1503,7 +1440,7 @@ function seriesChart(nodeId, v, lastTs) {
     });
     closeArea(X(pts[pts.length - 1].t).toFixed(1));
     g.append(el('path', { d: area, class: 'area' }));
-    g.append(el('path', { d, class: 'line' }));
+    g.append(el('path', { d, class: 'line', pathLength: 1 }));
     const visCount = vis.length;
     if (visCount && visCount <= 60) for (const p of vis) g.append(el('circle', { cx: X(p.t), cy: Y(p.v), r: 3.5, class: 'pt' }));
     // last point marker + direct label
@@ -1655,7 +1592,7 @@ function vsBrowser(opts) {
     const live = new Set(st.rows.flatMap((r) => [noteId(r.namespace.id), noteId(r.namespace.id, r.key)]));
     const stray = Object.entries(gNotes()).filter(([id, t]) => !live.has(id) && (!st.filter || squash(`${JSON.parse(id).join(' ')} ${t}`).includes(squash(st.filter))));
     if (!stray.length) return;
-    tableBox.append(h('div.stray', h('h4', 'Notes for keys that no longer exist'), stray.map(([id, t]) => h('div.stray-row',
+    tableBox.append(h('div.sheet.stray', h('h4', 'Notes for keys that no longer exist'), stray.map(([id, t]) => h('div.stray-row',
       h('div', h('code', JSON.parse(id).join(' / ')), noteText(t)),
       h('button.btn.sm.danger', { onclick: (e) => { const b = e.currentTarget; if (b.dataset.c !== '1') { b.dataset.c = '1'; b.textContent = 'Confirm remove'; return; } setGNote(id, ''); draw(); } }, 'Remove note')))));
   };
@@ -1745,7 +1682,7 @@ function vsBrowser(opts) {
         }
       }
     }
-    t.append(tb); tableBox.append(t);
+    t.append(tb); tableBox.append(h('div.tcard', t));
   }
   const head = h('div.vs-bar', filterIn, h('button.btn', { onclick: load }, icon('sync'), 'Rescan'), selectToggle(selKey, () => { draw(); swapSel(); }, () => st.pick.clear()));
   const swapSel = () => { const b = selectToggle(selKey, () => { draw(); swapSel(); }, () => st.pick.clear()); head.lastChild.replaceWith(b); };
@@ -1806,7 +1743,7 @@ function newKeyForm(opts, done) {
     { k: 'type', t: 'sel', opts: ['string', 'float', 'boolean', 'binary'], def: 'string' },
     { k: 'value', t: 'area', req: true, ph: 'Binary is base64-encoded for you' },
   ].filter(Boolean);
-  const form = h('div.newkey', h('h4', 'Set a key'), fieldMap(id, fields));
+  const form = h('div.newkey.sheet', h('h4', 'Set a key'), fieldMap(id, fields));
   if (opts.scope === 'node' && !opts.fixed) {
     const dlId = 'nodes-dl'; form.append(h('datalist', { id: dlId }, nodeCache().list.slice(0, 2000).map((n) => h('option', { value: n.nodeid }, `${n.node_name} ${n.node_desc || ''}`))));
     setTimeout(() => { const inp = form.querySelector('.cell input'); if (inp) inp.setAttribute('list', dlId); }, 0);
@@ -1829,6 +1766,8 @@ PAGES['vs-node'] = () => h('div', ...pageHead('vs-node', 'Node ValueStore', 'Key
 function commandsPanel(nodeId) {
   const box = h('div');
   const listBox = h('div');
+  const statusSel = nodeId ? null : h('label.inline-label', 'Status', h('select', { onchange: (e) => { vals('cmd-filter').status = e.target.value; saveState(); load(); } },
+    ['any', 'pending', 'received', 'processing', 'success', 'failure', 'invalidated'].map((o) => h('option', { value: o, selected: (vals('cmd-filter').status || 'any') === o }, o))));
   const load = async () => {
     clear(listBox).append(h('p.empty-note', 'Loading commands…'));
     const filter = {}; if (nodeId) filter.nodeId = nodeId;
@@ -1848,7 +1787,7 @@ function commandsPanel(nodeId) {
         h('td.t', c.issuedAt || c.issued ? ago(c.issuedAt || c.issued) : ''), h('td.v', String(c.data ?? '').slice(0, 80)),
         h('td.x', /pending|received|processing/.test(c.status) ? h('button.btn.sm.danger', { onclick: async () => { const r = await api('/v1/commands/invalidate', { id: cid }, { section: 'commands' }); toast(r.ok ? 'Invalidated' : errText(r)); load(); } }, 'Invalidate') : null)));
     }
-    t.append(tb); listBox.append(t);
+    t.append(tb); listBox.append(h('div.tcard', t));
   };
   const sendFields = [
     nodeId ? null : { k: 'nodeId', label: 'nodeId', req: true, from: 'nodeId' },
@@ -1856,7 +1795,7 @@ function commandsPanel(nodeId) {
     { k: 'expiry', label: 'expires in', t: 'num', cap: 'hours', ph: '168 (7 days)' }, { k: 'data', t: 'area', req: true, ph: 'Payload. Binary is base64-encoded for you.' },
   ].filter(Boolean);
   const fid = nodeId ? `cmdsend-${nodeId}` : 'cmdsend';
-  box.append(listBox, h('div.newkey', h('h4', 'Send command'), fieldMap(fid, sendFields),
+  box.append(h('div.vs-bar', statusSel, h('div.push'), h('button.btn', { onclick: () => load() }, icon('sync'), 'Refresh')), listBox, h('div.newkey.sheet', { style: { marginTop: '12px' } }, h('h4', 'Send command'), fieldMap(fid, sendFields),
     h('div.actions', h('button.btn.primary', { onclick: async () => {
       const v = vals(fid);
       // Anedya wants expiry as an absolute Unix time in milliseconds (the docs say seconds-from-now; the API rejects that).
@@ -1865,12 +1804,11 @@ function commandsPanel(nodeId) {
       if (!body.nodeId || !body.command) { toast('Node and command are required'); return; }
       const e = await api('/v1/commands/send', body, { section: nodeId ? 'nodes' : 'commands' });
       toast(e.ok ? 'Command queued' : errText(e)); if (e.ok) load();
-    } }, icon('send'), 'Send command'), h('button.btn', { onclick: load }, icon('sync'), 'Refresh list'))));
+    } }, icon('send'), 'Send command'))));
   setTimeout(load, 0);
   return box;
 }
 PAGES.commands = () => h('div', ...pageHead('commands', 'Commands', 'Project-wide command queue. Commands wait up to their expiry (7 days by default) for the device to fetch them with <code>/v1/commands/next</code> or over MQTT.'),
-  fieldMap('cmd-filter', [{ k: 'status', t: 'sel', opts: ['any', 'pending', 'received', 'processing', 'success', 'failure', 'invalidated'], def: 'any', cap: 'filter' }], () => go('commands')),
   commandsPanel(null));
 
 function logsPanel(nodeId) {
@@ -2043,19 +1981,19 @@ PAGES.variables = () => {
       const silentLong = none.filter((x) => !x.a.last).length;
       const total7 = busy.reduce((s, x) => s + x.a.p7, 0);
       const bar = (x) => h('button.vrank', { onclick: () => { q = x.v.variable.toLowerCase(); filt.value = x.v.variable; draw(); } },
-        h('span.vr-name', h('b', x.v.name || x.v.variable), h('code', x.v.variable)),
-        h('span.vr-track', h('span.vr-fill', { style: { width: `max(3px, ${(x.a.p7 / max) * 100}%)` } })),
-        h('span.vr-n', fmtN(x.a.p7, x.a.capped)));
+        h('span.vb-name', x.v.name || x.v.variable, x.v.name && x.v.name !== x.v.variable ? h('code', x.v.variable) : null),
+        h('span', h('span.vb-fill', { style: { width: `max(3px, ${(x.a.p7 / max) * 100}%)` } })),
+        h('span.vb-n', fmtN(x.a.p7, x.a.capped)));
       box.append(h('div.var-act',
         h('section.dcard', h('div.dcard-h', h('h3', 'Most data'), h('span.muted', 'points in the last 7 days')),
-          busy.length ? h('div.vranks', busy.slice(0, 6).map(bar)) : h('p.empty-note', 'No variable got data in the last 7 days.')),
+          busy.length ? h('div', busy.slice(0, 6).map(bar)) : h('p.empty-note', 'No variable got data in the last 7 days.')),
         h('section.dcard', h('div.dcard-h', h('h3', 'Low or no data'), h('span.muted', '7 days')),
           h('div.lowstats',
             h('div', h('b', String(none.length)), h('span', 'no data in 7 days'), h('small', silentLong ? `${silentLong} never received any` : 'all have older data')),
             h('div', h('b', String(low.length)), h('span', 'trickling in'), h('small', `under ${Math.max(10, Math.round(median * 0.05)).toLocaleString()} points`))),
-          h('div.lowlist', [...low.slice(0, 4).map((x) => h('span.lowchip.low', { title: `${x.a.p7} points in 7 days` }, x.v.variable, h('em', String(x.a.p7)))),
-            ...none.slice(0, 10 - Math.min(4, low.length)).map((x) => h('span.lowchip', { title: x.a.last ? `Last data ${fmtTime(x.a.last)}` : 'Never received data' }, x.v.variable, h('em', x.a.last ? ago(x.a.last) : 'never')))]),
-          none.length + low.length > 10 ? h('button.btn.sm.ghost', { onclick: () => { sort = S.varSort = 'least'; saveState(); draw(); } }, `Show all ${none.length + low.length} in the table`) : null)));
+          h('div.lowlist', [...low.slice(0, 4).map((x) => h('span.lowchip.low', { title: `${x.a.p7} points in 7 days` }, x.v.variable, h('em', `${x.a.p7.toLocaleString()} points`))),
+            ...none.slice(0, 5 - Math.min(4, low.length)).map((x) => h('span.lowchip', { title: x.a.last ? `Last data ${fmtTime(x.a.last)}` : 'Never received data' }, x.v.variable, h('em', x.a.last ? ago(x.a.last) : 'never')))]),
+          none.length + low.length > 5 ? h('button.btn.sm.ghost', { onclick: () => { sort = S.varSort = 'least'; saveState(); draw(); } }, `Show all ${none.length + low.length} in the table`) : null)));
       box.append(h('p.var-sum', h('b', String(list.length)), ' variables · ', h('b', total7.toLocaleString()), ' points in 7 days', q ? ` · ${shown.length} match` : '',
         h('span.muted', scanning ? h('span#varScanNote', ` · ${scanning}`) : ` · counted ${ago(va.at)}`)));
     } else box.append(h('p.var-sum', h('b', String(list.length)), ' variables', q ? ` · ${shown.length} match` : '', scanning ? h('span.muted#varScanNote', ` · ${scanning}`) : null));
@@ -2078,17 +2016,17 @@ PAGES.variables = () => {
         h('td.lastd', a.last ? h('span', { class: Date.now() - a.last < 864e5 ? 'fresh' : '', title: fmtTime(a.last) }, ago(a.last)) : h('span.badge-none', 'Never')),
       ];
     };
-    box.append(h('table.ftab.vtab', h('thead', h('tr', picking ? h('th.pick', headBox(shown.length, sel, 'Select all shown variables', (on) => { shown.forEach((v) => on ? pick.add(v.variable) : pick.delete(v.variable)); draw(); })) : null,
+    if (list.length) box.append(h('div.tcard', h('table.ftab.vtab', h('thead', h('tr', picking ? h('th.pick', headBox(shown.length, sel, 'Select all shown variables', (on) => { shown.forEach((v) => on ? pick.add(v.variable) : pick.delete(v.variable)); draw(); })) : null,
       h('th', 'Identifier'), h('th', 'Name'), h('th', 'Type'), h('th.num', 'Points 24 h'), h('th.num', 'Points 7 d'), h('th.num', 'Nodes'), h('th', 'Last data'), h('th', 'Description'))),
       h('tbody', shown.map((v, i) => h('tr', { class: picking ? 'click' + (pick.has(v.variable) ? ' picked' : '') : '', onclick: () => { if (!picking) return; pick.has(v.variable) ? pick.delete(v.variable) : pick.add(v.variable); last = i; draw(); } },
         picking ? h('td.pick', selBox(pick.has(v.variable), `Select ${v.variable}`, (on, shift) => { rangeToggle(shown, i, shift ? last : null, on, pick, (x) => x.variable); last = i; draw(); })) : null,
-        h('td.f', v.variable), h('td', v.name), h('td.t', v.type), ...actCells(v), h('td.desc', { title: v.ttldays != null ? `TTL ${v.ttldays} days` : '' }, v.desc || ''))))));
+        h('td.f', v.variable), h('td', v.name), h('td.t', v.type), ...actCells(v), h('td.desc', { title: [v.desc, v.ttldays != null ? `TTL ${v.ttldays} days` : ''].filter(Boolean).join('\n') }, v.desc || '')))))));
     if (!list.length) box.append(h('p.empty-note', 'No variables yet.'));
     if (fy) { filt.focus(); }
   };
   setTimeout(load, 0);
-  return h('div', ...pageHead('variables', 'Variables', 'Variables a device can submit to with <code>/v1/submitData</code>, ranked by how much data they got. Click a variable under Most data to find it in the table. Use Select to delete several at once.'), box,
-    opBlock({ id: 'var-create', n: '', title: 'Create variable', target: 'platform', path: '/v1/variables/create',
+  return h('div.vs-stack', ...pageHead('variables', 'Variables', 'Variables a device can submit to with <code>/v1/submitData</code>, ranked by how much data they got. Click a variable under Most data to find it in the table. Use Select to delete several at once.'), box,
+    opBlock({ id: 'var-create', title: 'Create variable', target: 'platform', path: '/v1/variables/create',
       fields: [{ k: 'variable', req: true, ph: 'temperature', hint: 'Identifier the firmware uses' }, { k: 'name', req: true, ph: 'Temperature' }, { k: 'type', t: 'sel', opts: ['float', 'geo'], def: 'float' }, { k: 'ttl', t: 'num', ph: 'days' }, { k: 'desc', t: 'area' }],
       build: (v) => prune({ variable: v.variable, name: v.name, type: v.type, ttl: num(v.ttl), desc: v.desc }), after: () => load() }));
 };
@@ -2142,10 +2080,7 @@ async function downloadAsset(url, name, checksum, size, into) {
 /* ================================================================ device bench */
 
 function devicePage(id, title, desc, ops) {
-  const n = secNo(id);
-  return h('div', ...pageHead(id, title, desc),
-    benchBar(),
-    ops.map((o, i) => opBlock({ ...o, n: `${n}.${i + 1}`, target: 'device' })));
+  return h('div', ...pageHead(id, title, desc, benchSeg()), benchBar(), h('div', ops.map((o) => opBlock({ ...o, target: 'device' }))));
 }
 PAGES['d-bind'] = () => devicePage('d-bind', 'Bind device', 'First call a fresh device makes: ties its physical device ID to the node using the node\'s binding secret.', [
   { id: 'd.bind', title: 'Bind physical device', path: '/v1/device/bind', fields: [{ k: 'deviceid', req: true, from: 'deviceId' }, { k: 'bindingsecret', req: true, from: 'bindingSecret' }],
@@ -2224,7 +2159,7 @@ async function simTick() {
 }
 function drawSimStats() {
   const b = $('#simStats'); if (!b) return; clear(b);
-  for (const [k, val, bad] of [['Requests', SIM.sent], ['Accepted', SIM.ok], ['Rejected', SIM.fail, SIM.fail > 0], ['Last', SIM.last ? `${SIM.last.res.status || 'ERR'} · ${SIM.last.res.elapsedMs}ms` : '']]) b.append(h('div', h('div.k', k), h('div.v', { class: bad ? 'bad' : '' }, val)));
+  for (const [k, val, bad] of [['Requests', SIM.sent], ['Accepted', SIM.ok], ['Rejected', SIM.fail, SIM.fail > 0], ['Last', SIM.last ? `${SIM.last.res.status || 'Error'}, ${SIM.last.res.elapsedMs} ms` : '—']]) b.append(h('div.kpi', h('div.kpi-k', k), h('div.kpi-v', { class: bad ? 'bad' : '' }, val)));
 }
 PAGES['d-sim'] = () => {
   const v = vals('d.sim');
@@ -2235,17 +2170,16 @@ PAGES['d-sim'] = () => {
     else { if (!prof().connKey) { toast('Set a connection key first'); return; } Object.assign(SIM, { sent: 0, ok: 0, fail: 0, last: null, t0: Date.now(), tick: 0 }); simTick(); SIM.timer = setInterval(simTick, Math.max(1, Number(v.interval || 10)) * 1000); }
     go('d-sim');
   } }, icon(SIM.timer ? 'stop' : 'play'), SIM.timer ? 'Stop loop' : 'Start loop');
-  const el = h('div', ...pageHead('d-sim', 'Telemetry loop', 'Behave like a running board: submit generated values on a fixed interval, with periodic heartbeats. Keeps running while you use other pages.'),
-    devicePageWho(),
-    fieldMap('d.sim', [
+  const el = h('div', ...pageHead('d-sim', 'Telemetry loop', 'Behave like a running board: submit generated values on a fixed interval, with periodic heartbeats. Keeps running while you use other pages.', benchSeg()),
+    benchBar(),
+    h('section.sheet', fieldMap('d.sim', [
       { k: 'rows', label: 'signals', t: 'rows', cols: [{ k: 'variable', ph: 'temperature' }, { k: 'mode', t: 'sel', opts: ['sine', 'random', 'ramp', 'constant'] }, { k: 'min', ph: '0' }, { k: 'max', ph: '100' }, { k: 'period', label: 'period s', ph: '60' }] },
       { k: 'interval', t: 'num', cap: 'seconds', req: true }, { k: 'heartbeat', t: 'bool', hint: 'send heartbeats' }, { k: 'hbEvery', label: 'heartbeat every', t: 'num', cap: 'ticks' }]),
-    h('div.actions', btn, SIM.timer ? h('span.muted', `Running every ${v.interval}s`) : null),
-    h('div.sim-stats#simStats'));
+    h('div.actions', btn, SIM.timer ? h('span.muted', `Running every ${v.interval} s`) : null)),
+    h('div.kpis.four.sim-stats#simStats'));
   setTimeout(drawSimStats, 0);
   return el;
 };
-function devicePageWho() { return benchBar(); }
 
 /* ================================================================ device submission test suite (HTTP or MQTT) */
 
@@ -2421,19 +2355,19 @@ function suiteReport() {
   TS.results.forEach((r, i) => lines.push(`| ${i + 1} | ${SUITE_GROUPS.find((g) => g[0] === r.t.g)[1]} | ${r.t.name} | ${EXPECT_LABEL[r.t.expect]} | ${SUITE_LABEL[r.status]} | ${r.e && r.e.res ? (mq ? r.e.res.statusText || 'none' : r.e.res.status || 'ERR') : ''} | ${r.ms ?? ''} | ${String(r.note || '').replace(/\|/g, '\\|')} |`));
   return lines.join('\n');
 }
-function showInLog(e) { if (!e) return; selectedLog = e.id; if (!S.logOpen) { S.logOpen = true; applyLog(); renderHead(); saveState(); } renderLog(); }
+function showInLog(e) { if (!e) return; selectedLog = e.id; if (!logOpen()) setLog(true); renderLog(); }
 function drawSuite() {
   const box = $('#suiteBox'); if (!box) return; clear(box);
   if (!TS.results.length) { box.append(h('p.empty-note', 'No run yet. Pick a variable, choose the groups and press Run suite.')); return; }
   const c = suiteCounts();
   const elapsed = ((TS.endedAt || Date.now()) - TS.startedAt) / 1000;
-  box.append(h('div.suite-sum',
-    h('div.ss', h('div.k', 'Passed'), h('div.v.good', c.pass)),
-    h('div.ss', h('div.k', 'Failed'), h('div.v', { class: c.fail ? 'bad' : '' }, c.fail)),
-    h('div.ss', h('div.k', 'Observed'), h('div.v', c.info)),
-    h('div.ss', h('div.k', 'Skipped'), h('div.v.dim', c.skip)),
-    h('div.ss', h('div.k', TS.running ? 'Progress' : 'Took'), h('div.v', TS.running ? `${TS.done}/${TS.total}` : `${elapsed.toFixed(1)} s`))),
-    h('div.suite-bar', h('i', { style: `width:${(TS.done / TS.total) * 100}%` })));
+  box.append(h('div.kpis',
+    h('div.kpi', h('div.kpi-k', 'Passed'), h('div.kpi-v', c.pass)),
+    h('div.kpi', h('div.kpi-k', 'Failed'), h('div.kpi-v', { class: c.fail ? 'bad' : '' }, c.fail)),
+    h('div.kpi', h('div.kpi-k', 'Observed'), h('div.kpi-v', c.info)),
+    h('div.kpi', h('div.kpi-k', 'Skipped'), h('div.kpi-v.dim', c.skip)),
+    h('div.kpi', h('div.kpi-k', TS.running ? 'Progress' : 'Took'), h('div.kpi-v', TS.running ? `${TS.done}/${TS.total}` : `${elapsed.toFixed(1)} s`))),
+    TS.running ? h('div.suite-bar', h('i', { style: `transform:scaleX(${TS.done / TS.total})` })) : '');
   const tb = h('tbody');
   let lastG = null;
   TS.results.forEach((r, i) => {
@@ -2446,7 +2380,7 @@ function drawSuite() {
       h('td.mono', r.e && r.e.res ? `${(r.e.transport === 'mqtt' ? r.e.res.statusText || 'no reply' : r.e.res.status) || 'ERR'}${r.ms != null ? ` · ${r.ms} ms` : ''}` : r.ms != null ? `${r.ms} ms` : ''),
       h('td.det', r.note || '')));
   });
-  box.append(h('table.stab', h('thead', h('tr', h('th', '#'), h('th', 'Test'), h('th', 'Expected'), h('th', 'Result'), h('th', TS.transport === 'mqtt' ? 'Reply' : 'HTTP'), h('th', 'Detail'))), tb));
+  box.append(h('div.tcard', { style: { marginTop: '12px' } }, h('table.stab', h('thead', h('tr', h('th', '#'), h('th', 'Test'), h('th', 'Expected'), h('th', 'Result'), h('th', TS.transport === 'mqtt' ? 'Reply' : 'HTTP'), h('th', 'Detail'))), tb)));
   if (!TS.running) box.append(h('div.actions', h('button.btn.sm', { onclick: () => copy(suiteReport(), 'Report copied as Markdown') }, icon('copy'), 'Copy report'),
     h('button.btn.sm', { onclick: () => copy(JSON.stringify(TS.results.map((r) => ({ group: r.t.g, test: r.t.name, expected: r.t.expect, result: r.status, transport: TS.transport, status: r.e && r.e.res ? (r.e.transport === 'mqtt' ? r.e.res.statusText || null : r.e.res.status) : null, ms: r.ms ?? null, detail: r.note || '', request: r.e && r.e.res ? r.e.res.requestBody : null, response: r.e && r.e.res ? r.e.res.responseBody : null })), null, 2), 'Results copied as JSON') }, icon('copy'), 'Copy JSON')));
 }
@@ -2469,17 +2403,16 @@ PAGES['d-test'] = () => {
     { k: 'n', label: 'latency samples', t: 'num', cap: mq ? 'publishes' : 'requests' },
     ...(mq ? [{ k: 'deviceId', label: 'device ID', req: true, from: 'deviceId', hint: 'Physical device ID: the MQTT client ID and username' }] : [])]);
   for (const k of ['floatVar', 'strVar', 'geoVar']) { const inp = fm.querySelectorAll('.cell')[['floatVar', 'strVar', 'geoVar'].indexOf(k)]?.querySelector('input'); if (inp) inp.setAttribute('list', 'suiteVars'); }
-  const seg = h('div.seg', { role: 'group', 'aria-label': 'Transport' }, [['http', 'HTTP'], ['mqtt', 'MQTT']].map(([k, l]) => h('button', { 'aria-pressed': String(v.transport === k), disabled: TS.running, onclick: () => { v.transport = k; saveState(); renderPage(); } }, l)));
-  const who = mq ? h('p.bench-who', prof().connKey ? ['Connecting as ', h('b', v.deviceId || prof().deviceId || 'no device ID'), ` to mqtts://${mqttHost()}:8883`] : h('span.nomatch', 'No connection key in this profile.')) : h('p.bench-who', prof().connKey ? ['Acting as ', h('b', (nodeById(prof().nodeId) || {}).node_name || short(prof().nodeId) || 'this connection key'), ` on ${devHost()}`] : h('span.nomatch', 'No connection key in this profile.'));
+  const seg = segCtl('Transport', TRANSPORTS, v.transport, (k) => { v.transport = k; saveState(); renderPage(); }, { disabled: TS.running });
+  const who = mq ? h('p.bench-who', prof().connKey ? ['Connects as ', h('b', v.deviceId || prof().deviceId || 'no device ID'), ` to mqtts://${mqttHost()}:8883`] : h('span.nomatch', 'No connection key in this profile.')) : h('p.bench-who', prof().connKey ? h('span', 'Sends as ', h('b', (nodeById(prof().nodeId) || {}).node_name || short(prof().nodeId) || 'the node behind this connection key'), ` to ${devHost()}`) : h('span.nomatch', 'No connection key in this profile.'));
   const run = h('button.btn.primary', { onclick: () => { if (TS.running) { TS.stop = true; run.disabled = true; return; } runSuite().then(() => { if (S.page === 'd-test') renderPage(); }); renderPage(); } }, icon(TS.running ? 'stop' : 'play'), TS.running ? 'Stop' : 'Run suite');
   const el = h('div', ...pageHead('d-test', 'Device test suite', mq
       ? 'Runs device submissions over MQTT the way the Anedya SDK does: TLS on port 8883, the physical device ID as client ID and username, the connection key as password. Each publish carries a reqId and waits for its reply on the response or errors topic. Same checks as HTTP: authentication, data, logs and events, malformed input, round trip through the platform API, and latency.'
-      : 'Runs the device HTTP API through a fixed set of checks: authentication, data, logs and events, malformed input, round trip through the platform API, and latency. Each request lands in the call log; click a result to see its exact bytes.'),
-    h('div.suite-opts', h('span.k', 'Transport'), seg),
+      : 'Runs the device HTTP API through a fixed set of checks: authentication, data, logs and events, malformed input, round trip through the platform API, and latency. Each request lands in the call log; click a result to see its exact bytes.', seg),
     who,
-    h('p.suite-warn', 'The suite writes real points and logs to this node. Run it against a test node, not one whose data matters. Timestamp edge cases are off by default because a future timestamp hides newer values in data/latest for an hour.'),
-    dl, fm, h('div.suite-opts', h('span.k', 'Groups'), groups),
-    h('div.actions', run, TS.running ? h('span.muted', 'Running…') : null),
+    h('p.note', 'The suite writes real points and logs to this node. Run it against a test node, not one whose data matters. Timestamp edge cases are off by default because a future timestamp hides newer values in data/latest for an hour.'),
+    dl, h('section.sheet', { style: { marginTop: '12px' } }, fm, h('div.suite-opts', h('span.k', 'Groups'), groups),
+      h('div.actions', run, TS.running ? h('span.muted', 'Running…') : null)),
     h('div#suiteBox'));
   setTimeout(drawSuite, 0);
   return el;
@@ -2529,7 +2462,7 @@ function schemaBuild(op, fields) {
 }
 PAGES.explorer = () => {
   const cat = window.PLATFORM_CATALOG || [];
-  const input = h('input.search-input', { type: 'search', placeholder: 'Filter endpoints by name, path or group…', value: explorerQuery, 'aria-label': 'Filter endpoints' });
+  const input = h('input.search-input', { type: 'search', placeholder: 'Filter by name, path or group', value: explorerQuery, 'aria-label': 'Filter endpoints' });
   const list = h('div');
   const draw = () => {
     clear(list);
@@ -2539,27 +2472,25 @@ PAGES.explorer = () => {
       if (q && !`${op.title} ${op.path} ${op.tag}`.toLowerCase().includes(q)) continue;
       if (!groups.has(op.tag)) groups.set(op.tag, []); groups.get(op.tag).push(op);
     }
-    let gi = 0;
     for (const [tag, ops] of groups) {
-      gi++;
-      list.append(h('h2.group', h('span.n', `${secNo('explorer')}.${gi}`), tag));
-      ops.forEach((op, oi) => {
-        const id = 'x.' + op.id; const n = `${secNo('explorer')}.${gi}.${oi + 1}`;
+      const eps = h('div.eps');
+      list.append(h('h2.group', tag), eps);
+      for (const op of ops) {
+        const id = 'x.' + op.id;
         const open = explorerOpen.has(id) || (q && ops.length <= 3);
-        const row = h('button.ep', { 'aria-expanded': String(open), onclick: () => { open ? explorerOpen.delete(id) : explorerOpen.add(id); draw(); } },
-          h('span.n', n), h('span.tt', op.title), h('span.verb', op.method), h('code', op.path));
-        list.append(row);
+        eps.append(h('button.ep', { 'aria-expanded': String(!!open), onclick: () => { open ? explorerOpen.delete(id) : explorerOpen.add(id); draw(); } },
+          h('span.fold-chev', icon('chevron')), h('span', op.title), h('code', h('span.verb', op.method), op.path)));
         if (open) {
           const fields = schemaFields(op);
-          list.append(h('div.ep-body', h('p.op-note', op.desc), opBlock({ id, n, title: op.title, target: 'platform', path: op.path, fields, build: schemaBuild(op, fields) })));
+          eps.append(h('div.ep-body', op.desc ? h('p.op-note', op.desc) : null, opBlock({ id, title: op.title, target: 'platform', path: op.path, fields, build: schemaBuild(op, fields) })));
         }
-      });
+      }
     }
     if (!groups.size) list.append(h('p.empty-note', 'No endpoint matches.'));
   };
   input.addEventListener('input', () => { explorerQuery = input.value; draw(); });
   draw();
-  return h('div', ...pageHead('explorer', 'Platform API', `All ${cat.length} endpoints from the Anedya Platform API reference, with field maps built from the published schemas. Node fields default to the profile's node.`),
+  return h('div', ...pageHead('explorer', 'Platform API', `All ${cat.length} endpoints from the Anedya Platform API reference, with forms built from the published schemas. Node fields default to the profile's node.`),
     h('div.searchbar', icon('search'), input), list);
 };
 
@@ -2568,17 +2499,17 @@ PAGES.explorer = () => {
 PAGES.raw = () => h('div', ...pageHead('raw', 'Raw request', 'Send any path to the device or platform host with the active profile\'s credentials.'),
   (() => {
     const v = vals('raw'); v.target ??= 'platform'; v.path ??= '/v1/node/list'; v.body ??= '{\n  "limit": 10\n}';
-    const def = { id: 'raw.op', n: '', title: 'Request', fields: [], build: () => ({}) };
+    const def = { last: null };
     const el = h('div');
     const draw = () => {
       clear(el);
-      el.append(fieldMap('raw', [{ k: 'target', t: 'sel', opts: ['platform', 'device'], cap: v.target === 'device' ? devHost() : apiHost() }, { k: 'path', wide: true, req: true }, { k: 'body', t: 'json', full: true }], () => {}),
+      add(el, [h('section.sheet', fieldMap('raw', [{ k: 'target', t: 'sel', opts: ['platform', 'device'], cap: v.target === 'device' ? devHost() : apiHost() }, { k: 'path', wide: true, req: true }, { k: 'body', t: 'json', full: true }], () => {}),
         h('div.actions', h('button.btn.primary', { onclick: async (e) => {
           let body; try { body = jsonOr(v.body, {}); } catch (err) { toast('Body is not valid JSON'); return; }
           e.currentTarget.classList.add('busy');
           const r = await call(v.target, v.path, body, { section: 'raw' });
           def.last = r; draw();
-        } }, icon('send'), 'Send')), def.last ? resultView(def.last) : null);
+        } }, icon('send'), 'Send'))), def.last ? h('div', { style: { marginTop: '12px' } }, resultView(def.last)) : null]);
     };
     draw(); return el;
   })());
@@ -2594,17 +2525,14 @@ PAGES.profiles = () => {
   const textCell = (k, label, ph, cap, wide) => h('div.cell', { class: wide ? 'wide' : '' }, h('div.cell-top', h('span.f', label), h('span.t', cap || '')),
     h('input', { value: p[k] || '', placeholder: ph, spellcheck: 'false', oninput: (e) => { p[k] = e.target.value.trim(); saveState(); renderHead(); if (k === 'name') renderHead(); } }));
   return h('div', ...pageHead('profiles', 'Profiles & keys', 'One profile per board or project. Everything is stored only on this machine, in a file readable by your user alone.'),
-    h('div.fmap',
-      textCell('name', 'profile name', 'Bench board', '', true),
-      textCell('region', 'region', 'ap-in-1', 'default ap-in-1'),
-      textCell('deviceHost', 'device host', devHost(), 'override'),
-      textCell('platformHost', 'platform host', apiHost(), 'override'),
-      textCell('mqttHost', 'MQTT broker', mqttHost(), 'override, port 8883'),
-      secretCell('apiKey', 'API key', 'Platform API key from Project > API keys'),
-      secretCell('connKey', 'connection key', 'Node connection key'),
-      textCell('nodeId', 'node ID', 'UUID', 'for platform calls', true),
-      textCell('deviceId', 'physical device ID', 'UUID the firmware uses', 'for bind', true),
-      secretCell('bindingSecret', 'binding secret', 'Node binding key')),
+    h('section.sheet',
+      h('div.fgroup', h('div.fmap', textCell('name', 'Profile name', 'Bench board', '', true), textCell('region', 'Region', 'ap-in-1', 'default ap-in-1'))),
+      h('div.fgroup', h('h3', 'Hosts'), h('div.fmap',
+        textCell('deviceHost', 'Device host', devHost(), 'override', true), textCell('platformHost', 'Platform host', apiHost(), 'override', true), textCell('mqttHost', 'MQTT broker', mqttHost(), 'override, port 8883', true))),
+      h('div.fgroup', h('h3', 'Keys and IDs'), h('div.fmap',
+        secretCell('apiKey', 'API key', 'Platform API key from Project > API keys'), secretCell('connKey', 'Connection key', 'Node connection key'),
+        textCell('nodeId', 'Node ID', 'UUID', 'for platform calls', true), textCell('deviceId', 'Physical device ID', 'UUID the firmware uses', 'for bind', true),
+        secretCell('bindingSecret', 'Binding secret', 'Node binding key')))),
     h('div.prof-bar',
       h('button.btn', { onclick: () => { const n = DEFAULT_PROFILE(); n.name = `Profile ${S.profiles.length + 1}`; S.profiles.push(n); S.active = n.id; resetSearches(); saveState(); renderHead(); go('profiles'); } }, icon('plus'), 'New profile'),
       h('button.btn', { onclick: () => { const n = { ...JSON.parse(JSON.stringify(p)), id: uid(), name: p.name + ' copy' }; S.profiles.push(n); S.active = n.id; resetSearches(); saveState(); renderHead(); go('profiles'); } }, icon('copy'), 'Duplicate'),
@@ -2621,14 +2549,14 @@ async function boot() {
   if (!PAGES[S.page]) S.page = 'dash';
   if (PREVIEW && location.hash.length > 1) {
     const [pg, arg] = decodeURIComponent(location.hash.slice(1)).split(':');
-    S.page = pg; if (/^dark$/.test(new URLSearchParams(location.search).get('theme') || '')) S.theme = 'dark';
+    S.page = pg;
     if (pg === 'node') { Mock.init(); S.pageArg = Mock.nodes[Number(arg) || 0].nodeid; nodeCache().list = Mock.nodes.slice(); nodeCache().syncedAt = Date.now(); }
   }
-  applyTheme(); applyLog(); renderHead(); renderRail(); renderLog(); renderPage();
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { applyTheme(); renderHead(); });
+  delete S.theme;   // older versions saved a theme choice; dark is the only one
+  applyLog(); renderHead(); renderRail(); renderLog(); renderPage();
   $('#profileSel').addEventListener('change', (e) => { S.active = e.target.value; resetSearches(); saveState(); renderHead(); renderRail(); renderPage(); });
-  $('#themeBtn').addEventListener('click', () => { S.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; applyTheme(); renderHead(); saveState(); });
-  $('#logBtn').addEventListener('click', () => { S.logOpen = !S.logOpen; applyLog(); renderHead(); saveState(); });
+  for (const b of [$('#logBtn'), $('#logToggle')]) b.addEventListener('click', () => setLog(!logOpen()));
+  $('#credMiss').addEventListener('click', () => go('profiles'));
   $('#logClear').addEventListener('click', () => { LOG.length = 0; selectedLog = null; renderLog(); renderRail(); });
   upStart();
   document.addEventListener('keydown', (e) => {
@@ -2675,10 +2603,10 @@ function renderUpBanner() {
   const show = upAvailable() && !UP.hidden && S.page !== 'updates' && S.updateSkip !== UP.check.latest;
   if (!show) { if (b) b.remove(); return; }
   const nb = h('div.up-banner#upBanner', { role: 'status' },
-    h('div', h('b', `Anedya Suite ${UP.check.latest} is available`), h('span.muted', `You have ${UP.check.current}`)),
-    h('div.up-acts', upAction(false), h('button.btn.sm', { onclick: () => go('updates') }, "What's new"),
+    h('div', h('b', { title: `You have ${UP.check.current}` }, `Version ${UP.check.latest} is available`)),
+    h('div.up-acts', upAction(false), h('button.btn.sm.ghost', { onclick: () => go('updates') }, "What's new"),
       h('button.btn.sm.ghost', { onclick: () => { UP.hidden = true; renderUpBanner(); } }, 'Later')));
-  if (b) b.replaceWith(nb); else document.body.append(nb);
+  if (b) b.replaceWith(nb); else $('#sideFoot').append(nb);
 }
 function upProgress() {
   const steps = [['download', 'Download'], ['verify', 'Check'], ['auth', 'Password and install'], ['done', 'Done']];
@@ -2699,14 +2627,14 @@ function upBody() {
   const kind = !i ? '' : i.kind === 'deb' ? 'Installed from the Ubuntu package. Updates install themselves after you confirm with your password.'
     : i.kind === 'local' ? 'This copy was installed from source. Installing the Ubuntu package once makes later updates automatic.'
     : 'On this system the app tells you about new versions and opens the download page.';
-  box.append(h('div.up-now',
-    h('div', h('div.up-ver', i ? i.version : '…'), h('div.muted', 'installed')),
+  box.append(h('div.sheet.up-now',
+    h('div', h('div.up-ver', i ? i.version : '…'), h('div.muted', 'Installed')),
     h('div.up-kind', kind),
     h('button.btn', { class: UP.checking ? 'busy' : '', disabled: UP.checking || UP.busy, onclick: () => upCheck(false) }, icon('sync'), UP.checking ? 'Checking…' : 'Check now')));
   if (UP.err) box.append(h('div.errata', h('b', UP.busy ? 'Update failed' : 'Problem'), h('span', { style: { whiteSpace: 'pre-wrap' } }, UP.err)));
   if (c) {
     const pub = Date.parse(c.published); const when = pub ? `released ${fmtTime(pub).slice(0, 10)}, ${ago(pub)}` : '';
-    box.append(h('section.panel.up-rel',
+    box.append(h('section.sheet.up-rel',
       h('div.up-rel-head', h('div', h('h3', c.newer ? `Version ${c.latest} is available` : `You're up to date`), h('span.muted', c.newer ? when : `${c.latest} is the latest release${when ? ', ' + when : ''}`)),
         c.newer || UP.stage === 'done' ? upAction(true) : null),
       c.newer && !c.package && i && i.kind !== 'manual' ? h('p.muted', 'This release has no Ubuntu package yet. Its build may still be running; check again in a few minutes.') : null,
@@ -2714,7 +2642,7 @@ function upBody() {
       c.newer && c.notes ? h('div.up-notes', h('h4', "What's new"), h('pre', c.notes.replace(/^#+\s*/gm, '').replace(/^\s*[*-]\s+/gm, '• ').replace(/\*\*(.+?)\*\*/g, '$1').replace(/https:\/\/github\.com\/\S+\/compare\/(\S+)/g, '$1'))) : null,
       c.newer && S.updateSkip !== c.latest && UP.stage !== 'done' ? h('button.btn.sm.ghost', { onclick: () => { S.updateSkip = c.latest; saveState(); toast(`Won't remind you about ${c.latest}`); upDraw(); } }, 'Skip this version') : null));
   }
-  box.append(h('div.newkey',
+  box.append(h('div.newkey.sheet',
     h('h4', 'Check automatically'),
     h('label.check', h('input', { type: 'checkbox', checked: S.updateAuto !== false, onchange: (e) => { S.updateAuto = e.target.checked; saveState(); } }), 'Look for a new version when the app starts and every six hours'),
     S.updateChecked ? h('p.muted', `Last checked ${ago(S.updateChecked)}.`) : null));
@@ -2726,7 +2654,7 @@ function upTokenBox() {
   const inp = h('input.mono', { type: 'password', placeholder: 'github_pat_…', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'GitHub token' });
   const save = async (t) => { try { await invoke('update_set_token', { token: t }); toast(t ? 'Token saved' : 'Token removed'); await upInfo(); upCheck(true); } catch (e) { toast(String(e)); } };
   const status = i.token === 'saved' ? 'Using the token saved on this computer.' : i.token === 'gh' ? 'Using your GitHub CLI login.' : 'No token in use. Updates work without one.';
-  return h('div.newkey',
+  return h('div.newkey.sheet',
     h('h4', 'GitHub access (optional)'),
     h('p.muted', `Releases come from ${i.repo || 'GitHub'}, which is public, so you don't need a token. Add one only if GitHub's hourly limit for anonymous requests gets in the way, for example on a shared office network. It is stored on this computer only, readable by your user, and sent only to GitHub.`),
     h('p', status),
@@ -2777,8 +2705,8 @@ const Mock = {
         const out = {}; body.nodes.forEach((id, i) => { const nn = n0.find((x) => x.nodeid === id); if (old && i < 3) out[id] = { timestamp: Math.floor(Date.now() / 1000) - 40 * 86400, value: 3700 }; else if (cov && nn && nn._online && i % cov === 0) out[id] = { timestamp: Math.floor(Date.now() / 1000) - ((i * 977) % 7200), value: 22.5 }; }); return ok({ data: out }); }
       {
         const sub = this.sub.data[body.variable]; if (sub) return ok({ data: [{ node: body.nodes[0], value: sub.value, timestamp: sub.timestamp }], count: 1 });
-        const age = { temperature: 42e3, humidity: 9e5, pv_power: 3 * 864e5 }[body.variable];
-        return age == null ? ok({ data: [], count: 0 }) : ok({ data: [{ node: body.nodes[0], value: +(20 + Math.random() * 10).toFixed(2), timestamp: Date.now() - age }], count: 1 });
+        const age = { temperature: 42e3, rssi: 42e3, grid_voltage: 42e3, humidity: 9e5, door_open: 54e5, pv_power: 3 * 864e5 }[body.variable]; const base = { rssi: -71, grid_voltage: 231, door_open: 0, humidity: 58 }[body.variable];
+        return age == null ? ok({ data: [], count: 0 }) : ok({ data: [{ node: body.nodes[0], value: base ?? 24.6, timestamp: Date.now() - age }], count: 1 });
       }
       case '/v1/data/getData': {
         if (body.nodes.length > 1) { const per = { temperature: 1440, humidity: 1440, pv_power: 288, location: 24, pm25: 2880, co2: 2880, rssi: 96, grid_voltage: 600, door_open: 2 }[body.variable] ?? 50; const out = {}; for (const id of body.nodes) { const n = Math.min(per * 7, body.limit); out[id] = Array.from({ length: n }, (_, j) => ({ timestamp: Math.floor(Date.now() / 1000) - Math.floor(j * (7 * 86400 / (per * 7))), value: 1 })); } return ok({ data: out, count: 0 }); }
@@ -2786,7 +2714,7 @@ const Mock = {
         for (let t = start; t <= end; t += step) {
           if (t > end - 9e6 && t < end - 7.2e6) continue;
           const hr = (t / 36e5) % 24;
-          pts.push({ timestamp: Math.floor(t / 1000), value: +(24 + 4 * Math.sin((hr / 24) * 2 * Math.PI) + Math.sin(t / 7e5) * 0.6 + (Math.random() - 0.5) * 0.4).toFixed(2) });
+          pts.push({ timestamp: Math.floor(t / 1000), value: +(({ rssi: -71, grid_voltage: 231, humidity: 58 }[body.variable] ?? 24) + 4 * Math.sin((hr / 24) * 2 * Math.PI) + Math.sin(t / 7e5) * 0.6 + (Math.random() - 0.5) * 0.4).toFixed(2) });
         }
         return ok({ variable: body.variable, count: pts.length, data: { [body.nodes[0]]: pts.reverse().slice(0, body.limit || 1000) } });
       }
@@ -2865,4 +2793,4 @@ const Mock = {
 };
 if (PREVIEW) { S.profiles[0].apiKey = 'preview-key'; S.profiles[0].connKey = 'preview-conn'; }
 
-boot();
+/* boot() runs from start.js, once every script has loaded */

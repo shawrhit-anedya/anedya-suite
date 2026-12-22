@@ -11,11 +11,10 @@ Mode: Operate. Embedded engineers at a bench firing device and platform API call
 
 ## Direction contract
 
-seed: 05d01aba612c59fc72bc6fb25426f7a4 (assigned index 4, datasheet / reference manual)
-
-THESIS: The tool is a living chip reference manual: every Anedya operation is a numbered section you can execute. Refuses the dark neon dev-console default.
-OWN-WORLD: Paper-white ground with faint cool tint, ink near-black, one register blue for links, selection and live state, red only for errors, green only for success marks. Sans for prose and tables (system UI stack, condensed weight contrast), mono for wire data. Hairline table rules, bold header rows, caption labels like "Table 6-2.1". Night print for dark mode.
-STORY: Pick a profile, open a section, fill the field map, send, read the response table, copy the exact request into firmware.
-FIRST VIEWPORT: Running doc header (product, rev, region, profile), section rail at left with numbered sections and per-section call counts, active section showing its field map, send bar and response table.
-SIGNATURE: Request bodies drawn as register-style field maps (cells with field name above, editable value below, type underneath), toggleable to raw JSON.
-RAISES: fixed-column call log whose rows restyle on status without reflow (from split-flap); section rail shows extent via counts (from acetate tab board); one accent owns every live state (from metro).
+THESIS: A calm dark workspace for one Anedya project. Space and type group things; panels and boxes do not.
+OWN-WORLD: Near-black neutral ground, Google Sans for the interface, Geist Mono for wire data. Each section has one colour (icon, active branch, page wash). Variables and node families keep their colour on every screen. Green, amber and red are kept for status.
+STRUCTURE: Nine places in the sidebar. ValueStore, Device bench, API and Settings unfold their pages as branches. A node opens on heartbeats and details, with tabs for data, ValueStore, commands and logs. Occasional forms open in a side panel. The call log sits folded at the bottom.
+FIRST VIEWPORT: Overview, with the device count on an ASCII horizon, then status, totals, data received per hour and last seen.
+SIGNATURE: The ASCII horizon, on Overview and its loading screen only. It rests after about 20 seconds and wakes with the pointer.
+MOTION: Plays when something opens or changes, never on a loop. Reduced motion shows the final state at once.
+THEME: Dark only.
