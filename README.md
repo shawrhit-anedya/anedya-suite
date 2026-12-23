@@ -1,6 +1,6 @@
 # Anedya Suite
 
-A local desktop app for embedded engineers working with Anedya. It acts as a device talking to Anedya, and gives you the platform-side views you'd normally open the dashboard for, so you can run ops and prototype quickly.
+A local desktop app for engineers working with Anedya. It acts as a device talking to Anedya, and gives you the platform-side views you'd normally open the dashboard for, so you can run ops and prototype quickly.
 
 ![Overview page: devices online and offline, totals, data received per hour and when nodes were last seen](docs/screenshots/overview.png)
 
