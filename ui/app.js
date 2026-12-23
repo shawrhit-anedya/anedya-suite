@@ -43,6 +43,7 @@ const ICONS = {
   send: '<path d="M4 12h13M12 6l6 6-6 6"/>',
   copy: '<rect x="8" y="8" width="11" height="12" rx="1.5"/><path d="M5 15V5.5A1.5 1.5 0 0 1 6.5 4H15"/>',
   eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/>',
+  x: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   trash: '<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/>',
   log: '<path d="M4 5h16M4 10h16M4 15h10M4 20h7"/>',
@@ -959,39 +960,6 @@ function renderNodeResults() {
 
 /* ================================================================ node cockpit */
 
-PAGES.node = (id) => {
-  const n = nodeById(id) || { nodeid: id };
-  const p = prof();
-  const wrap = h('div.cockpit');
-  const isBench = p.nodeId === id;
-  wrap.append(h('button.btn.sm.ghost.back', { onclick: () => go('nodes') }, icon('back'), 'All nodes'));
-  add(wrap, [h('div.page-head', h('h1', n.node_name || short(id)), h('span#nodePill', statusPill(health(id))),
-    h('button.btn', { onclick: async () => { const e = await api('/v1/node/details', { nodes: [id] }); if (e.ok && e.json.data && e.json.data[id]) { Object.assign(n, e.json.data[id], { _hay: null }); if (!nodeById(id)) nodeCache().list.push(n); saveNodes(); go('node', id); } else toast(errText(e)); } }, icon('sync'), 'Refresh'),
-    h('button.btn.primary', { disabled: isBench, onclick: () => benchFromNode(n) }, icon('chip'), isBench ? 'Bench device' : 'Use as bench device')),
-    n.node_desc ? h('p.page-desc', n.node_desc) : null]);
-  if (p.apiKey) wrap.append(activityStrip(id));
-  const hs = health(id);
-  const dl = h('dl.spec');
-  const row = (k, v, opts = {}) => { if (v == null || v === '') return; dl.append(h('dt', k), h('dd', { id: opts.id || null, class: opts.mono ? 'mono' : '', title: opts.mono && !opts.reveal ? String(v) : null }, h('span.sv', v), opts.copy ? h('button.use', { onclick: () => copy(String(opts.copy), `${k} copied`) }, 'copy') : null, opts.reveal ? revealBtn(opts.reveal) : null)); };
-  row('Node ID', id, { mono: true, copy: id });
-  row('Device ID', n.deviceId, { mono: true, copy: n.deviceId });
-  row('Bound', n.bindingstatus === undefined ? null : n.bindingstatus ? 'Yes, a physical device is bound' : 'No device bound');
-  row('Binding key', n.nodebindingkey ? '••••••••' : null, { mono: true, copy: n.nodebindingkey, reveal: n.nodebindingkey });
-  row('Connection key', n.connectionKey ? '••••••••' : null, { mono: true, copy: n.connectionKey, reveal: n.connectionKey });
-  row('Created', n.created ? `${fmtTime(n.created)} · ${ago(n.created)}` : null);
-  row('Modified', n.modified ? `${fmtTime(n.modified)} · ${ago(n.modified)}` : null);
-  if ((n.tags || []).length) dl.append(h('dt', 'Tags'), h('dd', n.tags.map((t) => h('span.tag', `${t.key}: ${t.value}`))));
-  wrap.append(h('section.sheet.cockpit-top', dl));
-
-  wrap.append(h('div.panel-tools', h('button.btn.sm.ghost', { onclick: () => toggleAllPanels(wrap, true) }, 'Expand all'), h('button.btn.sm.ghost', { onclick: () => toggleAllPanels(wrap, false) }, 'Collapse all')));
-  wrap.append(panel('Variables', 'Most recently updated first. Click one to chart it.', () => latestPanel(id), { key: 'vars', open: true }));
-  wrap.append(panel('Node ValueStore', `Keys in this node's namespace.`, () => vsBrowser({ scope: 'node', id, fixed: true }), { key: 'vs' }));
-  wrap.append(panel('Commands', 'Recent commands for this node, and send a new one.', () => commandsPanel(id), { key: 'cmd' }));
-  wrap.append(panel('Device logs', 'Logs the device submitted through /v1/logs/submitLogs.', () => logsPanel(id), { key: 'logs' }));
-  wrap.append(panel('Child nodes', null, () => childPanel(id), { key: 'child' }));
-  wrap.append(panel('Edit node', null, () => editPanel(n), { key: 'edit' }));
-  return wrap;
-};
 /* ---------------------------------------------------------------- heartbeat (node view) */
 function hbText(id) {
   const hs = health(id); const c = nodeCache();
@@ -1173,246 +1141,174 @@ function autoRefresh(kind, choices, root, tick) {
 const AR_LOGS = [['Off', 0], ['5 s', 5], ['10 s', 10], ['30 s', 30], ['1 min', 60]];
 const AR_DATA = [['Off', 0], ['10 s', 10], ['30 s', 30], ['1 min', 60], ['5 min', 300]];
 const AR_DASH = [['Off', 0], ['30 s', 30], ['1 min', 60], ['5 min', 300], ['15 min', 900]];
-function latestPanel(id) {
-  const box = h('div.varpanel');
-  const st = (opUI['vars-' + id] ||= { win: 86400, q: '', rows: null, open: null, allCards: false, allRows: false, showQuiet: false });
-  const chartBox = h('div');
-  const tableBox = h('div');
-  const q = h('input.filter', { type: 'search', placeholder: 'Find a variable on this node', value: st.q, oninput: (e) => { st.q = e.target.value.toLowerCase(); draw(); } });
-  const winSeg = h('div.seg');
-  const drawSeg = () => { clear(winSeg); for (const [l, s] of VAR_WINDOWS) winSeg.append(h('button', { 'aria-pressed': String(st.win === s), onclick: () => { st.win = s; drawSeg(); draw(); } }, l)); };
-  const upd = h('span.upd');
-  const load = async (quiet) => {
-    if (quiet !== true) clear(tableBox).append(h('p.empty-note', 'Reading the latest point of every variable…'));
-    let vars;
-    try { vars = await getVariables(quiet !== true); } catch (err) { if (quiet !== true) clear(tableBox).append(h('div.errata', h('b', 'Failed'), h('span', String(err.message)))); else upd.textContent = `Refresh failed: ${err.message}`; return; }
-    const before = new Map((st.rows || []).map((r) => [r.v.variable, r.ts]));
-    const rows = await pool(vars, 6, async (v) => {
-      const e = await api('/v1/data/latest', { nodes: [id], variable: v.variable }, { section: 'nodes', quiet: true });
-      let point = null;
-      if (e.ok) { const d = e.json.data; point = Array.isArray(d) ? d.find((x) => x.node === id) || null : d && d[id] || null; }
-      return { v, point, ts: point ? toMs(point.timestamp) : null, err: e.ok ? null : errText(e) };
-    });
-    if (!box.isConnected && quiet === true) return;
-    rows.sort((a, b) => (b.ts || 0) - (a.ts || 0));
-    // Variables whose latest point moved since the last read flash once.
-    st.bumped = new Set(quiet === true ? rows.filter((r) => r.ts && before.has(r.v.variable) && r.ts !== before.get(r.v.variable)).map((r) => r.v.variable) : []);
-    st.rows = rows;
-    st.loadedAt = Date.now();
-    upd.textContent = `Updated ${clock()}${st.bumped.size ? ` · ${st.bumped.size} new` : ''}`;
-    if (st.chartEl && st.bumped.has(st.chartVar) && st.chartEl._refresh) st.chartEl._refresh();
-    draw();
-  };
-  // The open chart keeps its DOM (zoom, hover, live timer) across redraws.
-  const chartFor = (r) => {
-    if (!st.chartEl || st.chartVar !== r.v.variable) { st.chartEl = seriesChart(id, r.v, r.ts); st.chartVar = r.v.variable; }
-    return st.chartEl;
-  };
-  function draw() {
-    clear(tableBox);
-    if (!st.rows) return;
-    const cutoff = st.win ? Date.now() - st.win * 1000 : 0;
-    const match = (r) => !st.q || `${r.v.variable} ${r.v.name} ${r.v.desc || ''}`.toLowerCase().includes(st.q);
-    const active = st.rows.filter((r) => r.ts && r.ts >= cutoff && match(r));
-    const quiet = st.rows.filter((r) => !(r.ts && r.ts >= cutoff) && match(r));
-    const label = VAR_WINDOWS.find(([, s]) => s === st.win)[0].toLowerCase();
-    tableBox.append(h('p.var-sum', h('b', `${active.length}`), st.win ? ` variable${active.length === 1 ? '' : 's'} received data in the last ${label}` : ` variable${active.length === 1 ? '' : 's'} have data`, quiet.length ? h('span.muted', ` · ${quiet.length} quiet`) : null));
-    const CARDS = 4, ROWS = 8;
-    tableBox.append(signalGrid(id, st.allCards ? active : active.slice(0, CARDS), st, draw));
-    if (active.length > CARDS) tableBox.append(h('button.more', { onclick: () => { st.allCards = !st.allCards; draw(); } }, st.allCards ? 'Show fewer cards' : `Show all ${active.length} cards`));
-    const row = (r) => {
-      const on = st.open === r.v.variable;
-      const val = r.point ? (typeof r.point.value === 'object' ? JSON.stringify(r.point.value) : String(r.point.value)) : r.err ? r.err : 'no data';
-      return h('tr', { class: (r.ts ? 'click' : 'dim') + (on ? ' sel' : '') + (st.bumped && st.bumped.has(r.v.variable) ? ' bump' : ''), tabindex: r.ts ? '0' : null,
-        onclick: () => { if (!r.ts) return; st.open = on ? null : r.v.variable; draw(); },
-        onkeydown: (e) => { if (e.key === 'Enter' && r.ts) { st.open = on ? null : r.v.variable; draw(); } } },
-        h('td.f', r.v.variable, r.v.name && r.v.name !== r.v.variable ? h('span.vname', r.v.name) : null), h('td.t', r.v.type),
-        h('td.v', { class: r.err ? 'nomatch' : '' }, val),
-        h('td.t.age', r.ts ? h('span', { class: Date.now() - r.ts < 600e3 ? 'fresh' : '' }, ago(r.ts)) : ''),
-        h('td.t', r.ts ? fmtTime(r.ts) : ''));
-    };
-    const t = h('table.ftab.vartab', h('thead', h('tr', h('th', 'Variable'), h('th', 'Type'), h('th', 'Last value'), h('th', 'Age'), h('th', 'Timestamp'))));
-    const tb = h('tbody');
-    const openIdx = active.findIndex((r) => r.v.variable === st.open);
-    const limit = st.allRows || st.q ? active.length : Math.max(ROWS, st.keepOpenRow ? openIdx + 1 : 0);
-    active.slice(0, limit).forEach((r) => { tb.append(row(r)); if (st.open === r.v.variable) tb.append(h('tr.chart-row', h('td', { colspan: 5 }, chartFor(r)))); });
-    if (active.length > ROWS && !st.q) tb.append(h('tr.more-row', h('td', { colspan: 5 }, h('button.more', { onclick: () => { if (limit > ROWS) { st.allRows = false; st.keepOpenRow = false; if (openIdx >= ROWS) st.open = null; } else st.allRows = true; draw(); } }, limit > ROWS ? 'Show fewer' : `Show ${active.length - limit} more active variable${active.length - limit === 1 ? '' : 's'}`))));
-    if (!active.length) tb.append(h('tr', h('td.empty-cell', { colspan: 5 }, st.q ? 'No active variable matches.' : `Nothing submitted in the last ${label}.`)));
-    if (quiet.length) {
-      const showQ = st.showQuiet || !!st.q;
-      tb.append(h('tr.grp.quiet-head', h('td', { colspan: 5 }, h('button.fold-inline', { 'aria-expanded': String(showQ), onclick: () => { st.showQuiet = !showQ; if (showQ && quiet.some((r) => r.v.variable === st.open)) st.open = null; draw(); } },
-        h('span.fold-chev', icon('chevron')), h('b', `Quiet, ${quiet.length}`), h('span.muted', st.win ? ` no data in the last ${label}` : ' never submitted')))));
-      if (showQ) quiet.forEach((r) => { tb.append(row(r)); if (st.open === r.v.variable && r.ts) tb.append(h('tr.chart-row', h('td', { colspan: 5 }, chartFor(r)))); });
-    }
-    t.append(tb); tableBox.append(h('div.tcard', t));
-  }
-  drawSeg();
-  box.append(h('div.vs-bar', q, winSeg, h('button.btn', { onclick: () => load() }, icon('sync'), 'Refresh'), autoRefresh('data', AR_DATA, box, () => load(true)), upd), tableBox, chartBox);
-  st.chartEl = null;
-  setTimeout(load, 0);
-  return box;
-}
-
-/* Signal cards: one per recently active variable, with the last day of data before its latest point. */
-function signalGrid(nodeId, rows, st, redraw) {
-  const grid = h('div.signals');
-  st.spark ||= {};
-  for (const r of rows.slice(0, 12)) {
-    const on = st.open === r.v.variable;
-    const val = r.point ? (typeof r.point.value === 'object' ? (r.point.value && r.point.value.lat != null ? `${(+r.point.value.lat).toFixed(4)}, ${(+r.point.value.long).toFixed(4)}` : JSON.stringify(r.point.value)) : String(r.point.value)) : '';
-    const fresh = Date.now() - r.ts < 600e3;
-    const spark = h('div.spark');
-    const card = h('button.signal', { class: (on ? 'on' : '') + (st.bumped && st.bumped.has(r.v.variable) ? ' bump' : ''), 'aria-pressed': String(on), title: `Chart ${r.v.variable}`,
-      onclick: () => { st.open = on ? null : r.v.variable; st.keepOpenRow = !on; redraw(); if (!on) setTimeout(() => { const c = document.querySelector('.chart-row'); c && c.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, 30); } },
-      h('div.sig-top', h('span.sig-name', r.v.name || r.v.variable), h('span.sig-age', { class: fresh ? 'fresh' : '' }, ago(r.ts))),
-      h('div.sig-val', val.length > 14 ? val.slice(0, 14) + '…' : val),
-      h('div.sig-id', r.v.variable),
-      spark);
-    grid.append(card);
-    const draw = (pts) => {
-      clear(spark);
-      const nums = (pts || []).filter((p) => typeof p.v === 'number');
-      if (nums.length < 2) { spark.append(h('span.sig-none', r.v.type === 'geo' ? 'location' : nums.length ? 'single point' : '')); return; }
-      spark.append(sparkSvg(nums));
-      const lo = Math.min(...nums.map((p) => p.v)), hi = Math.max(...nums.map((p) => p.v));
-      spark.append(h('div.sig-range', h('span', `min ${fmtNum(lo)}`), h('span', `max ${fmtNum(hi)}`)));
-    };
-    const key = `${r.v.variable}@${r.ts}`;
-    st.sparkBy ||= {};
-    const prev = st.sparkBy[r.v.variable];
-    const keep = (pts) => { st.spark[key] = pts; st.sparkBy[r.v.variable] = { ts: r.ts, pts }; };
-    if (st.spark[key]) draw(st.spark[key]);
-    else if (r.v.type !== 'geo' && prev && prev.ts < r.ts && r.ts - prev.ts < 864e5) {
-      // Auto refresh: fetch only the gap since the last card and slide the window.
-      draw(prev.pts);
-      api('/v1/data/getData', { variable: r.v.variable, nodes: [nodeId], from: Math.floor(prev.ts / 1000), to: Math.floor(r.ts / 1000) + 1, limit: 600, order: 'desc' }, { section: 'nodes', quiet: true }).then((e) => {
-        if (!e.ok) return;
-        const d = e.json.data; const raw = Array.isArray(d) ? d : d ? (d[nodeId] || Object.values(d)[0] || []) : [];
-        const seen = new Set(prev.pts.map((p) => p.t));
-        const add = raw.map((p) => ({ t: toMs(p.timestamp), v: p.value })).filter((p) => p.t != null && !seen.has(p.t));
-        const pts = prev.pts.concat(add).filter((p) => p.t >= r.ts - 864e5).sort((a, b) => a.t - b.t);
-        keep(pts); draw(pts);
-      });
-    }
-    else if (r.v.type !== 'geo') {
-      spark.append(h('span.sig-none', '…'));
-      const to = Math.floor(r.ts / 1000) + 1;
-      api('/v1/data/getData', { variable: r.v.variable, nodes: [nodeId], from: to - 86400, to, limit: 600, order: 'desc' }, { section: 'nodes', quiet: true }).then((e) => {
-        const d = e.ok ? e.json.data : null;
-        const raw = Array.isArray(d) ? d : d ? (d[nodeId] || Object.values(d)[0] || []) : [];
-        keep(raw.map((p) => ({ t: toMs(p.timestamp), v: p.value })).filter((p) => p.t != null).sort((a, b) => a.t - b.t));
-        draw(st.spark[key]);
-      });
-    } else draw([]);
-  }
-  if (rows.length > 12) grid.append(h('div.sig-more', `${rows.length - 12} more in the table below`));
-  return rows.length ? grid : h('span');
-}
-const fmtNum = (x) => (Math.abs(x) >= 1000 || Number.isInteger(x) ? String(+x.toFixed(2)) : String(+x.toPrecision(4)));
-function sparkSvg(pts) {
-  const W = 200, H = 44, NS = 'http://www.w3.org/2000/svg';
-  const t0 = pts[0].t, t1 = pts[pts.length - 1].t || t0 + 1;
-  let lo = Infinity, hi = -Infinity; for (const p of pts) { if (p.v < lo) lo = p.v; if (p.v > hi) hi = p.v; }
-  if (lo === hi) { lo -= 1; hi += 1; }
-  const X = (t) => ((t - t0) / Math.max(1, t1 - t0)) * (W - 4) + 2, Y = (v) => H - 4 - ((v - lo) / (hi - lo)) * (H - 8);
-  let d = ''; pts.forEach((p, i) => { d += `${i ? 'L' : 'M'}${X(p.t).toFixed(1)},${Y(p.v).toFixed(1)}`; });
-  const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('class', 'sparkline'); svg.setAttribute('aria-hidden', 'true');
-  const area = document.createElementNS(NS, 'path'); area.setAttribute('d', `${d}L${X(t1).toFixed(1)},${H}L${X(t0).toFixed(1)},${H}Z`); area.setAttribute('class', 'sa');
-  const line = document.createElementNS(NS, 'path'); line.setAttribute('d', d); line.setAttribute('class', 'sl');
-  const last = pts[pts.length - 1]; const c = document.createElementNS(NS, 'circle'); c.setAttribute('cx', X(last.t)); c.setAttribute('cy', Y(last.v)); c.setAttribute('r', 2.6); c.setAttribute('class', 'se');
-  svg.append(area, line, c); return svg;
-}
-
 /* ---------------------------------------------------------------- time-series chart */
 
-const CHART_RANGES = [['15m', 900], ['1h', 3600], ['6h', 21600], ['24h', 86400], ['7d', 604800], ['30d', 2592000]];
-function seriesChart(nodeId, v, lastTs) {
-  const key = `chart-${nodeId}-${v.variable}`;
-  const st = (opUI[key] ||= { range: 86400, pts: null, view: null, live: false, mode: 'chart', limitHit: false });
-  const root = h('div.chart');
-  const ctrl = h('div.chart-ctrl');
-  const stats = h('div.chart-stats');
-  const plot = h('div.plot');
-  const note = h('div.chart-note');
-  let timer = null;
+const AUTO_POINTS = 120;
+/* Auto range: the last readings of the current run, so the time axis follows how often the node
+   sends. A run ends at a silence of 10 usual intervals, and at least 15 minutes. */
+function autoWindow(pts, now) {
+  const iv = []; for (let i = Math.max(1, pts.length - 50); i < pts.length; i++) if (pts[i].t > pts[i - 1].t) iv.push(pts[i].t - pts[i - 1].t);
+  const med = iv.length ? iv.sort((a, b) => a - b)[Math.floor(iv.length / 2)] : 0, quiet = Math.max(med * 10, 9e5);
+  let i = pts.length - 1; const end = pts[i].t, stop = Math.max(0, pts.length - AUTO_POINTS);
+  while (i > stop && pts[i].t - pts[i - 1].t <= quiet) i--;
+  const span = Math.max(end - pts[i].t, 6e4), pad = span * 0.03;
+  return [end - span - pad, now > end && now - end < span * 0.25 ? now : end + pad];
+}
+const CHART_RANGES = [['Auto', 0], ['15m', 900], ['1h', 3600], ['6h', 21600], ['24h', 86400], ['7d', 604800], ['30d', 2592000]];
+const showVal = (v) => (v == null ? '' : typeof v === 'object' ? (v.lat != null ? `${(+v.lat).toFixed(3)}, ${(+v.long).toFixed(3)}` : JSON.stringify(v)) : String(v));
 
-  const fetchData = async (quiet) => {
-    if (!quiet) { clear(plot).append(h('p.empty-note', 'Loading points…')); }
-    const to = Math.min(st.anchor || Infinity, safeNow()), from = to - st.range * 1000;
+/* One toolbar for one or more charts of a node: they share the time range, live updates, zoom and hover.
+   mem outlives the page: { range, live, mode, view, anchor }. */
+const LIVE_MS = 10e3;
+function chartGroup(mem) {
+  for (const [k, val] of Object.entries({ range: 0, live: false, mode: 'chart', view: null, anchor: null })) mem[k] ??= val;
+  const g = { mem, charts: [], bar: h('div.chart-ctrl'), foot: h('div.chart-note') };
+  let timer = null, asked = 0, busy = 0;
+  const run = async (quiet) => {
+    const ask = ++asked, charts = g.charts.slice(), end = Math.min(mem.anchor || Infinity, safeNow()), auto = !mem.range;
+    const got = new Map(await Promise.all(charts.map(async (c) => [c, auto ? await c.readAuto(quiet, end) : await c.read(end - mem.range * 1000, end)])));
+    if (ask !== asked) return;   // a newer request has replaced this one
+    if (auto) {
+      const has = [...got].filter(([, r]) => r.e.ok && r.pts.length);
+      for (const [, r] of has) r.win = autoWindow(r.pts, r.to);
+      if (has.length) {
+        // One time axis for every chart whose data overlaps the newest one. A chart that stopped earlier keeps its own.
+        const lead = has.reduce((m, x) => (x[1].win[1] > m[1].win[1] ? x : m))[1].win, together = has.filter(([, r]) => r.win[1] >= lead[0]);
+        let from = Math.min(...together.map(([, r]) => r.win[0])); const to = Math.max(...together.map(([, r]) => r.win[1]));
+        if (quiet && mem.view) from = Math.min(from, mem.view[0]);
+        await Promise.all(together.map(async ([c, r]) => { if (r.from > from) { const more = await c.read(from, to); if (more.e.ok) got.set(c, more); } }));
+        if (ask !== asked) return;
+        for (const [c] of together) got.get(c).win = [from, to];
+        for (const [c, r] of has) r.apart = !together.some(([x]) => x === c);
+      }
+    }
+    if (!quiet) mem.view = null;
+    for (const [c, r] of got) c.take(r, quiet);
+    if (!quiet) g.draw();
+    if (mem.live && quiet) g.beat();
+  };
+  g.load = async (quiet) => { busy++; try { await run(quiet); } finally { busy--; } };
+  g.redraw = () => { g.draw(); g.charts.forEach((c) => c.render()); };
+  g.hover = (t, from) => g.charts.forEach((c) => c !== from && c.mark(t));
+  g.beat = () => { const d = g.bar.querySelector('.live4 i'); if (d && !still4()) d.animate([{ boxShadow: '0 0 0 0 color-mix(in srgb, var(--ok) 70%, transparent)' }, { boxShadow: '0 0 0 9px transparent' }], { duration: 700, easing: 'ease-out' }); };
+  g.live = (on) => {
+    mem.live = on; clearInterval(timer); timer = null; g.draw();
+    if (!on) return;
+    if (mem.anchor) { mem.anchor = null; g.load(); } else g.load(true);
+    timer = setInterval(() => { if (!g.bar.isConnected) { clearInterval(timer); return; } if (!busy && !document.hidden) g.load(true); }, LIVE_MS);
+  };
+  const csv = () => {
+    const many = g.charts.length > 1, cell = (x) => (typeof x === 'object' ? JSON.stringify(x).replace(/,/g, ';') : x);
+    const rows = g.charts.flatMap((c) => c.pts().map((p) => `${many ? c.id + ',' : ''}${p.t},${new Date(p.t).toISOString()},${cell(p.v)}`));
+    copy(`${many ? 'variable,' : ''}timestamp_ms,iso,value\n${rows.join('\n')}`, `${rows.length} points copied as CSV`);
+  };
+  g.draw = () => {
+    const press = (on, label, onclick) => h('button', { type: 'button', 'aria-pressed': String(on), onclick }, label);
+    const mode = (m) => () => { mem.mode = m; g.redraw(); };
+    add(clear(g.bar), [h('div.seg', { role: 'group', 'aria-label': 'Time range' }, CHART_RANGES.map(([l, s]) => press(mem.range === s, l, () => { mem.range = s; if (!s) mem.anchor = null; g.draw(); g.load(); }))),
+      h('button.btn.live4', { type: 'button', 'aria-pressed': String(mem.live), title: mem.live ? `Updating every ${LIVE_MS / 1000} seconds. Click to stop.` : `Update every ${LIVE_MS / 1000} seconds`, onclick: () => g.live(!mem.live) }, h('i', { 'aria-hidden': 'true' }), 'Live'),
+      mem.view ? h('button.btn', { onclick: () => { mem.view = null; g.redraw(); } }, 'Reset zoom') : null,
+      mem.anchor ? h('button.btn', { title: 'Showing a past window', onclick: () => { mem.anchor = null; g.load(); } }, `Ending ${fmtTime(mem.anchor).slice(0, 16)} · back to now`) : null,
+      h('div.push'), h('div.seg', { role: 'group', 'aria-label': 'Show as' }, press(mem.mode === 'chart', 'Chart', mode('chart')), press(mem.mode === 'table', 'Table', mode('table'))),
+      h('button.btn', { title: 'Copy points as CSV', 'aria-label': 'Copy points as CSV', onclick: csv }, icon('copy'))]);
+    g.foot.textContent = `${mem.mode === 'chart' ? 'Drag to zoom, double-click to reset, arrow keys step through points. ' : ''}${mem.range ? '' : `Auto shows the latest run of readings, about ${AUTO_POINTS} at most.`}`;
+  };
+  g.draw();
+  return g;
+}
+
+/* One variable. The group decides what to load and which window to show. */
+function seriesChart(nodeId, v, lastTs, grp, onRemove) {
+  const st = (opUI[`chart-${nodeId}-${v.variable}`] ||= { pts: null, days: 0, limitHit: false });
+  const mem = grp.mem, many = () => grp.charts.length > 1;
+  const nowV = h('b'), nowT = h('span.muted'), sub = h('span'), off = h('button.icon-btn', { title: 'Remove this graph', 'aria-label': `Remove the ${v.name || v.variable} graph`, onclick: onRemove }, icon('x'));
+  const stats = h('div.chart-stats'), plot = h('div.plot'), note = h('div.chart-note');
+  const root = h('section.chart', { 'aria-label': v.name || v.variable }, h('div.vv4-h', h('div', h('h2', v.name || v.variable), h('span.muted', h('code', v.variable), `, ${v.type}`, sub)), h('div.vv4-now', nowV, nowT), off), stats, plot, note);
+  let drawn = false, width = 0, look = '', nowTs = 0, mark = null;
+  if (!st.pts) plot.append(h('p.empty-note', 'Loading points…'));
+
+  const read = async (from, to) => {
     const e = await api('/v1/data/getData', { variable: v.variable, nodes: [nodeId], from: Math.floor(from / 1000), to: Math.floor(to / 1000), limit: 5000, order: 'desc' }, { section: 'nodes', quiet: true });
-    if (!e.ok) { clear(plot).append(h('div.errata', h('b', 'getData failed'), h('span', errText(e)))); return; }
-    const d = e.json.data;
-    let raw = Array.isArray(d) ? d : d ? (d[nodeId] || Object.values(d)[0] || []) : [];
-    st.limitHit = raw.length >= 5000;
-    st.pts = raw.map((p) => ({ t: toMs(p.timestamp), v: p.value })).filter((p) => p.t != null).sort((a, b) => a.t - b.t);
+    const d = e.ok ? e.json.data : null;
+    const raw = Array.isArray(d) ? d : d ? (d[nodeId] || Object.values(d)[0] || []) : [];
+    return { e, from, to, win: [from, to], full: raw.length >= 5000, pts: raw.map((p) => ({ t: toMs(p.timestamp), v: p.value })).filter((p) => p.t != null).sort((a, b) => a.t - b.t) };
+  };
+  // Ends at the newest known point, and looks further back only when a day holds too few readings.
+  const readAuto = async (quiet, end) => {
+    const to = mem.live || !lastTs || end - lastTs < 864e5 ? Math.max(end, (lastTs || 0) + 1000) : lastTs + 1000;
+    let r;
+    for (const days of quiet && st.days ? [st.days] : [1, 7, 30]) {
+      r = await read(to - days * 864e5, to); st.days = days;
+      if (!r.e.ok || r.pts.length >= 30) break;
+    }
+    return r;
+  };
+  const now = (value, ts) => { if (ts >= nowTs) { nowTs = ts; nowV.textContent = showVal(value); } nowT.textContent = nowTs ? ago(nowTs) : ''; };
+  const take = (r, quiet) => {
+    if (!r.e.ok) { if (!quiet || !st.pts) { st.pts = null; drawn = false; clear(stats); clear(note); clear(plot).append(h('div.errata', h('b', 'getData failed'), h('span', errText(r.e)))); } return; }
+    const [from, to] = r.win, pts = r.pts.filter((p) => p.t >= from), slack = (to - from) * 0.05;
+    const sig = (l) => (l && l.length ? `${l.length}|${l[0].t}|${l[l.length - 1].t}` : '');
+    const same = quiet && drawn && look === lookNow() && sig(st.pts) === sig(pts) && Math.abs(from - st.from) < slack && Math.abs(to - st.to) < slack;
+    Object.assign(st, { pts, limitHit: r.full && (!pts.length || r.pts[0].t > from), apart: !!r.apart });
+    const last = pts[pts.length - 1]; if (last && last.t > nowTs) now(last.v, last.t); else now('', 0);
+    if (same) return;   // nothing new: leave the chart alone
     st.from = from; st.to = to;
-    if (!quiet) st.view = null;
     render();
   };
-  const setLive = (on) => {
-    st.live = on; clearInterval(timer); timer = null;
-    if (on) timer = setInterval(() => { if (!root.isConnected) { clearInterval(timer); return; } fetchData(true); }, 10000);
-    drawCtrl();
-  };
-  function drawCtrl() {
-    clear(ctrl);
-    const seg = h('div.seg');
-    for (const [l, s] of CHART_RANGES) seg.append(h('button', { 'aria-pressed': String(st.range === s), onclick: () => { st.range = s; fetchData(); drawCtrl(); } }, l));
-    const mode = h('div.seg', h('button', { 'aria-pressed': String(st.mode === 'chart'), onclick: () => { st.mode = 'chart'; drawCtrl(); render(); } }, 'Chart'), h('button', { 'aria-pressed': String(st.mode === 'table'), onclick: () => { st.mode = 'table'; drawCtrl(); render(); } }, 'Table'));
-    add(ctrl, [h('span.chart-title', v.name || v.variable), seg,
-      h('label.check.live', h('input', { type: 'checkbox', checked: st.live, onchange: (e) => setLive(e.target.checked) }), 'Live'),
-      st.view ? h('button.btn.sm', { onclick: () => { st.view = null; drawCtrl(); render(); } }, 'Reset zoom') : null,
-      st.anchor ? h('button.btn.sm', { title: 'Showing a past window', onclick: () => { st.anchor = null; drawCtrl(); fetchData(); } }, `Ending ${fmtTime(st.anchor).slice(0, 16)} · back to now`) : null,
-      h('div.push'), mode,
-      h('button.btn.sm', { title: 'Copy points as CSV', 'aria-label': 'Copy points as CSV', onclick: () => copy('timestamp_ms,iso,value\n' + (st.pts || []).map((p) => `${p.t},${new Date(p.t).toISOString()},${typeof p.v === 'object' ? JSON.stringify(p.v).replace(/,/g, ';') : p.v}`).join('\n'), `${(st.pts || []).length} points copied as CSV`) }, icon('copy'))]);
-  }
+  const lookNow = () => `${many()}|${mem.mode}|${mem.view}`;
 
   function render() {
+    if (!st.pts) return;
+    if (drawn) root.classList.remove('draw4');   // only the first drawing animates
+    width = root.clientWidth; look = lookNow(); mark = null; off.hidden = !many(); sub.textContent = '';
     clear(plot); clear(stats); clear(note);
-    const pts = st.pts || [];
+    const pts = st.pts;
     const numeric = pts.filter((p) => typeof p.v === 'number' && isFinite(p.v));
     if (!pts.length) {
       const lt = lastTs && lastTs < st.from ? lastTs : null;
       plot.append(h('div.chart-empty', h('p', lt ? `No points in this range. The last point arrived ${ago(lt)}, on ${fmtTime(lt)}.` : 'No points in this range. Try a longer range.'),
-        lt ? h('button.btn', { onclick: () => { st.anchor = lt + 1000; drawCtrl(); fetchData(); } }, 'Show the data around the last point') : null));
+        lt ? h('button.btn', { onclick: () => { mem.anchor = lt + 1000; if (mem.live) grp.live(false); grp.load(); } }, 'Show the data around the last point') : null));
       return;
     }
-    // stats
     const vs = numeric.map((p) => p.v);
     const iv = []; for (let i = 1; i < pts.length; i++) iv.push(pts[i].t - pts[i - 1].t);
     const med = iv.length ? [...iv].sort((a, b) => a - b)[Math.floor(iv.length / 2)] : 0;
     const gapAt = med ? Math.max(med * 3, 5000) : Infinity;
     const gaps = iv.filter((x) => x > gapAt).length;
     const fmtV = (x) => (Math.abs(x) >= 1000 || Number.isInteger(x) ? String(+x.toFixed(2)) : String(+x.toPrecision(5)));
-    const items = [['Last', numeric.length ? fmtV(vs[vs.length - 1]) : '—'], ['Min', vs.length ? fmtV(Math.min(...vs)) : '—'], ['Max', vs.length ? fmtV(Math.max(...vs)) : '—'],
-      ['Mean', vs.length ? fmtV(vs.reduce((a, b) => a + b, 0) / vs.length) : '—'], ['Points', String(pts.length)], ['Interval', med ? dur(med) : '—'], ['Gaps', String(gaps)]];
-    for (const [k, val] of items) stats.append(h('div', h('div.k', k), h('div.v', { class: k === 'Gaps' && gaps ? 'warnv' : '' }, val)));
+    if (many()) { if (vs.length) sub.textContent = `, min ${fmtV(Math.min(...vs))}, max ${fmtV(Math.max(...vs))}`; }
+    else {
+      for (const [k, val] of [['Min', vs.length ? fmtV(Math.min(...vs)) : '—'], ['Max', vs.length ? fmtV(Math.max(...vs)) : '—'], ['Mean', vs.length ? fmtV(vs.reduce((a, b) => a + b, 0) / vs.length) : '—'],
+        ['Points', String(pts.length)], ['Interval', med ? dur(med) : '—'], ['Gaps', String(gaps)]]) stats.append(h('div', h('div.k', k), h('div.v', { class: k === 'Gaps' && gaps ? 'warnv' : '' }, val)));
+      if (gaps) note.append(h('span', `A gap is any silence longer than ${dur(gapAt)} (3x the usual sample period); the line breaks there. `));
+    }
+    const end = pts[pts.length - 1].t;
+    if (st.apart) note.append(h('span', `This one stopped ${ago(end)}, so it has its own time axis. `));
+    else if (!mem.range && Date.now() - end > Math.max(med * 10, 9e5)) note.append(h('span', `Nothing has arrived since, ${ago(end)}. `));
     if (st.limitHit) note.append(h('span', 'Showing the most recent 5000 points in this range. Pick a shorter range for full detail. '));
-    if (gaps) note.append(h('span', `A gap is any silence longer than ${dur(gapAt)} (3x the usual sample period); the line breaks there.`));
-
-    if (st.mode === 'table' || !numeric.length) {
-      if (!numeric.length) note.append(h('span', ' Values are not numeric, so they are listed instead of plotted.'));
+    if (mem.mode === 'table' || !numeric.length) {
+      if (!numeric.length) note.append(h('span', 'Values are not numeric, so they are listed instead of plotted.'));
       plot.append(h('div.pt-table', h('table.ftab', h('thead', h('tr', h('th', 'Timestamp'), h('th', 'Value'))),
         h('tbody', pts.slice().reverse().slice(0, 500).map((p) => h('tr', h('td.t', fmtTime(p.t)), h('td.v', typeof p.v === 'object' ? JSON.stringify(p.v) : String(p.v))))))));
-      return;
+      drawn = true; return;
     }
     drawSvg(numeric, gapAt);
   }
 
   function drawSvg(pts, gapAt) {
-    const W = Math.max(320, plot.clientWidth || root.clientWidth || 760), H = 260;
+    const W = Math.max(320, plot.clientWidth || root.clientWidth || 760), H = many() ? 176 : 260;
     const m = { l: 56, r: 16, t: 12, b: 30 };
-    const x0 = st.view ? st.view[0] : st.from, x1 = st.view ? st.view[1] : st.to;
+    const x0 = mem.view && !st.apart ? mem.view[0] : st.from, x1 = mem.view && !st.apart ? mem.view[1] : st.to;
     const vis = pts.filter((p) => p.t >= x0 && p.t <= x1);
     const src = vis.length ? vis : pts;
     let lo = Math.min(...src.map((p) => p.v)), hi = Math.max(...src.map((p) => p.v));
     if (lo === hi) { lo -= Math.abs(lo) * 0.05 || 1; hi += Math.abs(hi) * 0.05 || 1; }
-    const yt = niceTicks(lo, hi, 5); lo = Math.min(lo, yt[0]); hi = Math.max(hi, yt[yt.length - 1]);
+    const yt = niceTicks(lo, hi, many() ? 4 : 5); lo = Math.min(lo, yt[0]); hi = Math.max(hi, yt[yt.length - 1]);
     const X = (t) => m.l + ((t - x0) / (x1 - x0)) * (W - m.l - m.r);
     const Y = (v) => m.t + (1 - (v - lo) / (hi - lo)) * (H - m.t - m.b);
     const NS = 'http://www.w3.org/2000/svg';
     const el = (tag, at = {}, txt) => { const e = document.createElementNS(NS, tag); for (const [k, val] of Object.entries(at)) e.setAttribute(k, val); if (txt != null) e.textContent = txt; return e; };
-    const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: 'ts', role: 'img', 'aria-label': `${v.variable} over time, ${pts.length} points` });
+    const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: 'ts', style: `height:${H}px`, role: 'img', 'aria-label': `${v.variable} over time, ${pts.length} points` });
     // grid + y axis
     for (const t of yt) {
       svg.append(el('line', { x1: m.l, x2: W - m.r, y1: Y(t), y2: Y(t), class: 'grid' }));
@@ -1445,7 +1341,7 @@ function seriesChart(nodeId, v, lastTs) {
     if (visCount && visCount <= 60) for (const p of vis) g.append(el('circle', { cx: X(p.t), cy: Y(p.v), r: 3.5, class: 'pt' }));
     // last point marker + direct label
     const last = pts[pts.length - 1];
-    if (last.t >= x0 && last.t <= x1) { g.append(el('circle', { cx: X(last.t), cy: Y(last.v), r: 4.5, class: 'pt last' })); }
+    if (last.t >= x0 && last.t <= x1) { svg.append(el('circle', { cx: X(last.t), cy: Y(last.v), r: 4.5, class: 'pt last' })); }
     // hover layer
     const hair = el('line', { y1: m.t, y2: H - m.b, class: 'hair', visibility: 'hidden' });
     const dot = el('circle', { r: 5, class: 'pt hov', visibility: 'hidden' });
@@ -1464,38 +1360,38 @@ function seriesChart(nodeId, v, lastTs) {
       dot.setAttribute('cx', x); dot.setAttribute('cy', y); dot.setAttribute('visibility', 'visible');
       tip.hidden = false; clear(tip).append(h('div.tv', fmtV2(p.v)), h('div.tt', `${fmtTime(p.t)} · ${ago(p.t)}`));
       const px = (x / W) * plot.clientWidth;
-      tip.style.left = `${Math.min(Math.max(px, 70), plot.clientWidth - 70)}px`; tip.style.top = `${(y / H) * 260 - 8}px`;
+      tip.style.left = `${Math.min(Math.max(px, 70), plot.clientWidth - 70)}px`; tip.style.top = `${y - 8}px`;
     };
     const hide = () => { hair.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); tip.hidden = true; };
     hit.addEventListener('pointermove', (ev) => {
       const cx = Math.min(Math.max(svgX(ev), m.l), W - m.r);
       if (down != null) { brush.setAttribute('x', Math.min(down, cx)); brush.setAttribute('width', Math.abs(cx - down)); brush.setAttribute('visibility', 'visible'); }
-      show(nearest(tAt(cx)));
+      const p = nearest(tAt(cx)); show(p); if (!st.apart) grp.hover(p.t, self);
     });
-    hit.addEventListener('pointerleave', () => { if (down == null) hide(); });
+    hit.addEventListener('pointerleave', () => { if (down == null) { hide(); grp.hover(null, self); } });
     hit.addEventListener('pointerdown', (ev) => { down = Math.min(Math.max(svgX(ev), m.l), W - m.r); hit.setPointerCapture(ev.pointerId); });
     hit.addEventListener('pointerup', (ev) => {
       const cx = Math.min(Math.max(svgX(ev), m.l), W - m.r);
       const a = down; down = null; brush.setAttribute('visibility', 'hidden');
-      if (a != null && Math.abs(cx - a) > 8) { st.view = [tAt(Math.min(a, cx)), tAt(Math.max(a, cx))]; drawCtrl(); render(); }
+      if (a != null && Math.abs(cx - a) > 8 && !st.apart) { mem.view = [tAt(Math.min(a, cx)), tAt(Math.max(a, cx))]; grp.redraw(); }
     });
-    hit.addEventListener('dblclick', () => { if (st.view) { st.view = null; drawCtrl(); render(); } });
+    hit.addEventListener('dblclick', () => { if (mem.view) { mem.view = null; grp.redraw(); } });
     hit.addEventListener('keydown', (ev) => {
       if (ev.key === 'ArrowLeft') kIdx = Math.max(0, kIdx - 1); else if (ev.key === 'ArrowRight') kIdx = Math.min(pts.length - 1, kIdx + 1); else return;
-      ev.preventDefault(); show(pts[kIdx]);
+      ev.preventDefault(); show(pts[kIdx]); if (!st.apart) grp.hover(pts[kIdx].t, self);
     });
-    hit.addEventListener('blur', hide);
-    plot.append(svg, tip, h('div.chart-hint', 'Drag to zoom, double-click to reset, arrow keys step through points.'));
+    hit.addEventListener('blur', () => { hide(); grp.hover(null, self); });
+    // the same moment, pointed at in another chart
+    mark = (t) => { if (t == null || st.apart || t < x0 || t > x1) return hide(); const p = nearest(t); if (p.t < x0 || p.t > x1 || Math.abs(p.t - t) > Math.max((x1 - x0) * 0.03, isFinite(gapAt) ? gapAt : 0)) hide(); else show(p); };
+    drawn = true;
+    plot.append(svg, tip);
   }
   const fmtV2 = (x) => String(+Number(x).toPrecision(6));
 
-  drawCtrl();
-  root.append(ctrl, stats, plot, note);
-  new ResizeObserver(debounce(() => { if (root.isConnected && st.pts) render(); }, 120)).observe(root);
-  if (st.pts) setTimeout(render, 0); else fetchData();
-  if (st.live) setLive(true);
-  root._refresh = () => { if (!st.anchor && !st.live) fetchData(true); };
-  return root;
+  // Redraw only when the width really changes: the observer also fires once on attach, and on every height change.
+  new ResizeObserver(debounce(() => { if (root.isConnected && st.pts && root.clientWidth && Math.abs(root.clientWidth - width) > 20) render(); }, 120)).observe(root);
+  const self = { id: v.variable, el: root, read, readAuto, take, render, now, mark: (t) => mark && mark(t), pts: () => st.pts || [], seen: (ts) => { const news = ts !== lastTs; lastTs = ts; return news; }, hasPts: () => !!st.pts };
+  return self;
 }
 function dur(ms) {
   const s = ms / 1000;

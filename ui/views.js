@@ -98,37 +98,66 @@ function nodeAbout(n) {
     sec('History', row('Created', n.created ? `${fmtTime(n.created)}, ${ago(n.created)}` : null), row('Modified', n.modified ? `${fmtTime(n.modified)}, ${ago(n.modified)}` : null)),
     sec('Child nodes', childPanel(n.nodeid)));
 }
-/* variables on the left, the chosen one charted on the right */
+/* variables on the left, one or more of them charted on the right */
+const MAX_CHARTS = 6;
 function nodeData(id) {
-  const st = (opUI['n4-' + id] ||= { win: 86400, q: '', rows: null, open: null, quiet: false });
-  const list = h('div.vl4', { 'aria-label': 'Variables' }), view = h('div.vv4'), upd = h('span.upd');
+  const st = (opUI['n4-' + id] ||= { win: 86400, q: '', rows: null, picks: [], quiet: false, charts: {} });
+  const list = h('div.vl4', { 'aria-label': 'Variables' }), stack = h('div.stack4'), view = h('div.vv4'), upd = h('span.upd');
+  const grp = chartGroup(st.charts), made = new Map();
   let shown = null;
-  const val = (r) => { const v = r.point && r.point.value; return v == null ? '' : typeof v === 'object' ? (v.lat != null ? `${(+v.lat).toFixed(3)}, ${(+v.long).toFixed(3)}` : JSON.stringify(v)) : String(v); };
-  const show = (r) => {
-    if (!r) { clear(view).append(h('p.empty-note', 'No data from this node yet.')); return; }
-    if (shown === r.v.variable) return; shown = r.v.variable;
-    clear(view).append(h('div.vv4-h', h('div', h('h2', r.v.name || r.v.variable), h('span.muted', h('code', r.v.variable), `, ${r.v.type}`)), h('div.vv4-now', h('b', val(r)), h('span.muted', ago(r.ts)))), st.chart = seriesChart(id, r.v, r.ts));
+  const val = (r) => showVal(r.point && r.point.value);
+  const pick = (name, more) => {
+    if (!more) st.picks = [name];
+    else if (st.picks.includes(name)) { if (st.picks.length > 1) st.picks = st.picks.filter((x) => x !== name); }
+    else if (st.picks.length < MAX_CHARTS) st.picks = [...st.picks, name];
+    draw();
+  };
+  // Charts that stay keep their drawing; only the ones that come or go change.
+  const show = () => {
+    const rows = st.picks.map((p) => st.rows.find((r) => r.v.variable === p)), key = st.picks.join('\n');
+    if (!rows.length) { shown = null; clear(view).append(h('p.empty-note', 'No data from this node yet.')); return; }
+    if (shown === key) return;
+    const first = shown == null; shown = key; if (first) clear(view).append(grp.bar, stack, grp.foot);
+    grp.charts = rows.map((r) => {
+      const name = r.v.variable; let c = made.get(name);
+      if (!c) {
+        c = seriesChart(id, r.v, r.ts, grp, () => pick(name, true)); made.set(name, c); c.now(r.point && r.point.value, r.ts); c.el.classList.add('draw4');
+        c.el.style.setProperty('--data', varColor(name).replace('var(--text-3)', '#1fa2ff'));
+      }
+      return c;
+    });
+    for (const [name, c] of made) if (!grp.charts.includes(c)) { c.el.remove(); made.delete(name); }
+    grp.charts.forEach((c, i) => { if (stack.children[i] !== c.el) stack.insertBefore(c.el, stack.children[i] || null); });
+    stack.classList.toggle('many', grp.charts.length > 1);
+    grp.redraw();
+    if (first && st.charts.live) grp.live(true); else grp.load(true);
   };
   const draw = () => {
     if (!st.rows) return; clear(list);
     const cut = st.win ? Date.now() - st.win * 1000 : 0, m = (r) => !st.q || `${r.v.variable} ${r.v.name}`.toLowerCase().includes(st.q);
     const act = st.rows.filter((r) => r.ts && r.ts >= cut && m(r)), quiet = st.rows.filter((r) => !(r.ts && r.ts >= cut) && m(r));
-    const row = (r) => h('button.vr4', { 'aria-pressed': String(st.open === r.v.variable), disabled: !r.ts, onclick: () => { st.open = r.v.variable; draw(); } },
-      h('span.vr4-n', r.v.name || r.v.variable), h('span.vr4-v', val(r) || (r.err ? 'failed' : '')), h('span.vr4-t', r.ts ? ago(r.ts) : 'no data'));
-    if (!st.rows.some((r) => r.v.variable === st.open && r.ts)) st.open = ((act[0] || st.rows.find((r) => r.ts) || {}).v || {}).variable;
+    st.picks = st.picks.filter((p) => st.rows.some((r) => r.v.variable === p && r.ts));
+    if (!st.picks.length) { const r = act[0] || st.rows.find((x) => x.ts); if (r) st.picks = [r.v.variable]; }
+    const full = st.picks.length >= MAX_CHARTS;
+    const row = (r) => {
+      const name = r.v.variable, label = r.v.name || name, on = st.picks.includes(name), only = on && st.picks.length === 1;
+      return h('div.vr4-row', { class: on ? 'on' : '' }, h('button.vr4', { 'aria-pressed': String(on), disabled: !r.ts, title: r.ts ? 'Show only this graph. Ctrl-click adds it.' : null, onclick: (e) => pick(name, e.ctrlKey || e.metaKey) },
+        h('span.vr4-n', label), h('span.vr4-v', val(r) || (r.err ? 'failed' : '')), h('span.vr4-t', r.ts ? ago(r.ts) : 'no data')),
+        r.ts && !only ? h('button.icon-btn.vr4-add', { disabled: full && !on, 'aria-label': on ? `Remove the ${label} graph` : `Add a ${label} graph`, title: on ? 'Remove this graph' : full ? `Up to ${MAX_CHARTS} graphs at a time` : 'Add this graph', onclick: () => pick(name, true) }, icon(on ? 'tick' : 'plus')) : null);
+    };
     act.forEach((r) => list.append(row(r)));
     if (!act.length) list.append(h('p.empty-note', st.q ? 'No match among reporting variables.' : 'Nothing reported in this period.'));
     if (quiet.length) { const on = st.quiet || !!st.q; list.append(h('button.fold-inline.vq4', { 'aria-expanded': String(on), onclick: () => { st.quiet = !st.quiet; draw(); } }, h('span.fold-chev', icon('chevron')), `${quiet.length} quiet`)); if (on) quiet.forEach((r) => list.append(row(r))); }
-    show(st.rows.find((r) => r.v.variable === st.open));
+    show();
   };
   const load = async (quiet) => {
     if (!st.rows) list.append(h('p.empty-note', 'Reading variables…'));
     let vars; try { vars = await getVariables(quiet !== true); } catch (e) { upd.textContent = `Refresh failed: ${e.message}`; return; }
-    const old = (st.rows || []).find((r) => r.v.variable === st.open);
     st.rows = (await pool(vars, 6, async (v) => { const e = await api('/v1/data/latest', { nodes: [id], variable: v.variable }, { section: 'nodes', quiet: true }); const d = e.ok ? e.json.data : null; const point = Array.isArray(d) ? d.find((x) => x.node === id) || null : d && d[id] || null; return { v, point, ts: point ? toMs(point.timestamp) : null, err: e.ok ? null : errText(e) }; })).sort((a, b) => (b.ts || 0) - (a.ts || 0));
     upd.textContent = `Updated ${clock()}`;
-    const now = st.rows.find((r) => r.v.variable === st.open);
-    if (old && now && old.ts !== now.ts && shown) { const b = view.querySelector('.vv4-now b'); if (b) b.textContent = val(now); st.chart && st.chart._refresh && st.chart._refresh(); }
+    let news = false;
+    for (const c of grp.charts) { const r = st.rows.find((x) => x.v.variable === c.id); if (r && r.ts) { news = c.seen(r.ts) || news; c.now(r.point.value, r.ts); } }
+    if (news && !st.charts.anchor && !st.charts.live) grp.load(true);
     draw();
   };
   const root = h('div.data4');
@@ -223,10 +252,6 @@ renderPage = function () {
 const _closeSheet = sheet4.close.bind(sheet4);
 sheet4.close = () => { if (!sheet4.open || sheet4.classList.contains('out')) return; if (still4()) return _closeSheet(); sheet4.classList.add('out'); setTimeout(() => { sheet4.classList.remove('out'); _closeSheet(); }, 160); };
 sheet4.addEventListener('cancel', (e) => { e.preventDefault(); if (!menuJustClosed()) sheet4.close(); });
-/* a newly picked variable draws its line once; zooming and live updates do not replay it */
-const _series4 = seriesChart;
-seriesChart = (...a) => { const el = _series4(...a); el.classList.add('draw4'); const mo = new MutationObserver(() => { if (!el.querySelector('svg.ts')) return; mo.disconnect(); setTimeout(() => el.classList.remove('draw4'), 900); }); mo.observe(el, { childList: true, subtree: true }); return el; };
-
 /* ================================================================ colour
    Section colour = where you are. Variable colour = which variable, the same on every screen.
    Family colour = nodes that share a name, such as "Solar inverter 07". Status keeps green, amber, red. */
@@ -274,7 +299,6 @@ nodeData = function (id) {
   const root = _nd5(id);
   new MutationObserver(() => {
     root.querySelectorAll('.vr4:not([data-c4])').forEach((b) => { b.dataset.c4 = '1'; const v = (VARS[prof().id] || []).find((x) => (x.name || x.variable) === b.querySelector('.vr4-n').textContent); b.querySelector('.vr4-n').prepend(swatch(varColor(v && v.variable))); });
-    const code = root.querySelector('.vv4-h code'); if (code) root.querySelector('.vv4').style.setProperty('--data', varColor(code.textContent).replace('var(--text-3)', '#1fa2ff'));
   }).observe(root, { childList: true, subtree: true });
   return root;
 };
