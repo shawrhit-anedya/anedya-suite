@@ -64,14 +64,60 @@ jobs:
           name: anedya-suite-ubuntu
           path: dist/*
 
+  macos:
+    # One app for Apple silicon and Intel. Signed ad hoc, not with an Apple Developer ID.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Build app and disk image
+        run: npx --yes @tauri-apps/cli@2 build --target universal-apple-darwin --bundles app,dmg
+      - name: Collect artifacts
+        run: |
+          mkdir -p dist
+          ver=$(jq -r .version src-tauri/tauri.conf.json)
+          cp src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg "dist/AnedyaSuite_${ver}_mac.dmg"
+      - name: Check the app in the disk image
+        run: |
+          mkdir -p check mnt
+          hdiutil attach dist/*.dmg -mountpoint mnt -nobrowse
+          cp -R "mnt/Anedya Suite.app" check/
+          hdiutil detach mnt
+          app="check/Anedya Suite.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          lipo "$app/Contents/MacOS/anedya-suite" -verify_arch arm64 x86_64
+          open "$app"
+          sleep 20
+          pgrep -x anedya-suite
+          screencapture -x check/window.png || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: check-macos
+          path: check/window.png
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: anedya-suite-macos
+          path: dist/*
+
   publish:
-    needs: [windows, ubuntu]
+    needs: [windows, ubuntu, macos]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: dist
+          pattern: anedya-suite-*
           merge-multiple: true
       - name: Checksums
         run: cd dist && sha256sum $(ls | grep -v '\.sha256$') | tee SHA256SUMS.txt

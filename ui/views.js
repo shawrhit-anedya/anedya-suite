@@ -141,7 +141,7 @@ function nodeData(id) {
     const full = st.picks.length >= MAX_CHARTS;
     const row = (r) => {
       const name = r.v.variable, label = r.v.name || name, on = st.picks.includes(name), only = on && st.picks.length === 1;
-      return h('div.vr4-row', { class: on ? 'on' : '' }, h('button.vr4', { 'aria-pressed': String(on), disabled: !r.ts, title: r.ts ? 'Show only this graph. Ctrl-click adds it.' : null, onclick: (e) => pick(name, e.ctrlKey || e.metaKey) },
+      return h('div.vr4-row', { class: on ? 'on' : '' }, h('button.vr4', { 'aria-pressed': String(on), disabled: !r.ts, title: r.ts ? `Show only this graph. ${MOD}-click adds it.` : null, onclick: (e) => pick(name, e.ctrlKey || e.metaKey) },
         h('span.vr4-n', label), h('span.vr4-v', val(r) || (r.err ? 'failed' : '')), h('span.vr4-t', r.ts ? ago(r.ts) : 'no data')),
         r.ts && !only ? h('button.icon-btn.vr4-add', { disabled: full && !on, 'aria-label': on ? `Remove the ${label} graph` : `Add a ${label} graph`, title: on ? 'Remove this graph' : full ? `Up to ${MAX_CHARTS} graphs at a time` : 'Add this graph', onclick: () => pick(name, true) }, icon(on ? 'tick' : 'plus')) : null);
     };
@@ -163,7 +163,7 @@ function nodeData(id) {
   const root = h('div.data4');
   root.append(h('div.vl4-col', h('div.vl4-top', h('input.filter', { type: 'search', placeholder: 'Find a variable', 'aria-label': 'Find a variable', value: st.q, oninput: (e) => { st.q = e.target.value.toLowerCase(); draw(); } }),
       h('select', { 'aria-label': 'Reported within', onchange: (e) => { st.win = Number(e.target.value); draw(); } }, VAR_WINDOWS.map(([l, s]) => h('option', { value: s, selected: st.win === s }, l)))), list,
-      h('div.vl4-foot', upd, autoRefresh('data', AR_DATA, root, () => load(true)), h('button.icon-btn', { title: 'Refresh', 'aria-label': 'Refresh', onclick: () => load() }, icon('sync')))), view);
+      h('div.vl4-foot', upd, autoRefresh('data', AR_DATA, root, () => load(true)))), view); root.reload = () => load();
   setTimeout(() => { draw(); load(); }, 0);
   return root;
 }
@@ -292,8 +292,6 @@ renderPage = function () {
   document.querySelectorAll('.dash .kpi').forEach((k, i) => { const [a, b] = K[i].split(':'); k.prepend(tile4(i ? a : 'up', cvar(+b))); });
   document.querySelectorAll('.d4-row.node').forEach((r) => { const n = nodeCache().list.find((x) => x.node_name === r.querySelector('.d4-m b').textContent); if (n) { const t = tile4('chip', familyColor(n)); t.append(r.querySelector('.dot')); r.prepend(t); } });
 };
-const _nodes5 = renderNodeResults;
-renderNodeResults = function () { _nodes5(); document.querySelectorAll('#nodeResults td.nm').forEach((td) => { const n = nodeCache().list.find((x) => x.node_name === td.textContent); td.prepend(tile4('chip', familyColor(n || {}))); }); };
 const _nd5 = nodeData;
 nodeData = function (id) {
   const root = _nd5(id);

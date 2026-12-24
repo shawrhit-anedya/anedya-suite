@@ -19,7 +19,7 @@ function menuClose() {
 const watchField = new MutationObserver(() => { if (MENU.field && !MENU.field.isConnected) menuClose(); });
 function menuPlace() {
   const { el, field } = MENU, r = (field.closest('.profile-pick') || field).getBoundingClientRect(), gap = 4, edge = 8;
-  el.style.minWidth = `${r.width}px`; el.style.maxWidth = `${Math.min(420, innerWidth - edge * 2)}px`; el.style.maxHeight = 'none';
+  el.style.minWidth = `${field.closest('.side-min .profile-pick') ? 200 : r.width}px`; el.style.maxWidth = `${Math.min(420, innerWidth - edge * 2)}px`; el.style.maxHeight = 'none';
   const need = Math.min(el.offsetHeight, 340), below = innerHeight - r.bottom - gap - edge, above = r.top - gap - edge, up = below < need && above > below;
   const height = Math.min(need, up ? above : below); el.style.maxHeight = `${height}px`;
   el.style.top = `${up ? r.top - gap - height : r.bottom + gap}px`; el.style.left = `${Math.max(edge, Math.min(r.left, innerWidth - el.offsetWidth - edge))}px`;

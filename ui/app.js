@@ -56,6 +56,7 @@ const ICONS = {
   chevron: '<path d="M9 6l6 6-6 6"/>',
   chip: '<rect x="6" y="6" width="12" height="12" rx="1.5"/><path d="M9 2.5V6M15 2.5V6M9 18v3.5M15 18v3.5M2.5 9H6M2.5 15H6M18 9h3.5M18 15h3.5"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16v4Z"/>',
+  side: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/>',
   updown: '<path d="m8 10 4-4 4 4M8 14l4 4 4-4"/>',
   fold: '<path d="m7 10 5 5 5-5"/>',
   grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="1"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><rect x="3.5" y="13.5" width="7" height="7" rx="1"/><rect x="13.5" y="13.5" width="7" height="7" rx="1"/>',
@@ -141,6 +142,7 @@ let selectedLog = null;
 
 const prof = () => S.profiles.find((p) => p.id === S.active) || S.profiles[0];
 const devHost = (p = prof()) => p.deviceHost || `device.${p.region || 'ap-in-1'}.anedya.io`;
+const MOD = /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl';   // the key shown in shortcut hints
 const apiHost = (p = prof()) => p.platformHost || `api.${p.region || 'ap-in-1'}.anedya.io`;
 const mqttHost = (p = prof()) => p.mqttHost || `mqtt.${p.region || 'ap-in-1'}.anedya.io`;
 const nodeCache = () => (NODES[prof().id] ||= { syncedAt: 0, list: [], health: {}, healthAt: 0 });
@@ -475,7 +477,7 @@ function opBlock(def) {
     if (def.after && entry.ok) { try { def.after(entry.json, entry, extra); } catch (e) { console.error(e); } }
   }
   function drawOut() { clear(out); if (ui.last) out.append(resultView(ui.last)); }
-  main.append(h('div.actions', sendBtn, h('span.kbd', 'Ctrl Enter'), h('div.push'), seg), extra); el.append(out);
+  main.append(h('div.actions', sendBtn, h('span.kbd', `${MOD} Enter`), h('div.push'), seg), extra); el.append(out);
   el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); } });
   setMode(ui.mode); drawOut();
   el.run = run;
@@ -700,7 +702,7 @@ PAGES.dash = () => {
   const wrap = h('div.dash');
   add(wrap, pageHead('dash', 'Overview', null, h('span.upd#dashNote', d ? `Updated ${clock(new Date(d.at))}` : ''),
     autoRefresh('dash', AR_DASH, () => S.page === 'dash', () => loadDash({ quiet: true })),
-    h('button.btn', { onclick: () => loadDash() }, icon('sync'), 'Refresh')));
+    h('button.btn.refresh4', { title: `Refresh (${MOD} R)`, onclick: () => loadDash() }, icon('sync'), 'Refresh')));
   if (!p.apiKey) { wrap.append(h('div.dash-empty', h('h3', 'Add your API key to see the overview'), h('p', 'It stays on this machine and is only sent to Anedya.'), h('button.btn.primary', { onclick: () => go('profiles') }, 'Open Profiles & keys'))); return wrap; }
   // Automatic loads wait 60 s after the last attempt, so an empty or failing project never loops.
   const mayLoad = () => !dashLoading && Date.now() - (runState().dashTriedAt || 0) > 60e3;
@@ -861,10 +863,8 @@ PAGES.nodes = () => {
   const c = nodeCache(); const p = prof();
   const input = h('input.search-input', { type: 'search', placeholder: 'Search nodes', value: nodeQuery, spellcheck: 'false', 'aria-label': 'Search nodes' });
   const wrap = h('div',
-    ...pageHead('nodes', 'Nodes', 'Search by name, description, device ID, tag or node ID. Results come from a local copy of the node list; sync to update it.',
-      h('button.btn', { onclick: () => checkHealth().then(() => toast('Health refreshed')) }, 'Check health'),
-      h('button.btn', { onclick: () => syncNodes() }, icon('sync'), 'Sync nodes')),
-    h('div.searchbar', icon('search'), input, h('span.kbd', 'Ctrl K')),
+    ...pageHead('nodes', 'Nodes', 'Search by name, description, device ID, tag or node ID. Results come from a local copy of the node list; refresh to update it.'),
+    h('div.searchbar', icon('search'), input, h('span.kbd', `${MOD} K`)),
     h('div#nodeTiles'),
     h('div.node-bar', h('div.sync-line', h('span#syncNote', c.syncedAt ? `${c.list.length} nodes, synced ${ago(c.syncedAt)}` : p.apiKey ? 'Not synced yet' : 'Add an API key under Profiles to load nodes'),
       c.healthAt ? h('span', `, health checked ${ago(c.healthAt)}`) : null), h('div#nodeCtrl.node-ctrl')),
@@ -913,9 +913,8 @@ function filteredNodes() {
 }
 function lastSeenCell(n) {
   const st = nodeStatus(n.nodeid), t = lastSeen(n.nodeid);
-  if (st === 'online') return h('td.seen', h('b', 'Online'), t ? `, ${ago(t)}` : '');
-  if (st === 'offline') return h('td.seen', { title: t ? `Last heartbeat ${fmtTime(t)}` : '' }, h('b', 'Offline'), t ? `, ${ago(t)}` : '');
-  return h('td.seen', st === 'never' ? 'Never seen' : '…');
+  return h('td.seen', { title: t ? `Last heartbeat ${fmtTime(t)}` : null }, h('div.in', h('span.dot', { class: st === 'online' ? 'on' : st === 'offline' ? 'off' : '', 'aria-hidden': 'true' }),
+    h('b', st === 'online' ? 'Online' : st === 'offline' ? 'Offline' : st === 'never' ? 'Never seen' : 'Checking'), t ? h('span', ago(t)) : null));
 }
 function renderNodeResults() {
   const box = $('#nodeResults'); if (!box) return; clear(box);
@@ -938,20 +937,17 @@ function renderNodeResults() {
   }));
   const t = h('table.ntab', { class: picking ? 'picking' : '' }, h('thead', h('tr',
     picking ? h('th.pick', headBox(res.length, picked, `Select all ${res.length} matching nodes`, (on) => { res.forEach((n) => on ? NODE_PICK.add(n.nodeid) : NODE_PICK.delete(n.nodeid)); nodePickLast = null; redraw(); })) : null,
-    h('th.st', ''), h('th.nmh', 'Name'), h('th', 'Description'), h('th.seenh', 'Last seen'), h('th.devh', 'Device ID'), h('th.idh', 'Node'))));
+    h('th.nmh', 'Node'), h('th.seenh', 'Status'), h('th.tgh', 'Tags'), h('th.devh', 'Device ID'), h('th.idh', 'Node ID'))));
   const tb = h('tbody');
   res.slice(0, 300).forEach((n, i) => {
-    const hs = health(n.nodeid);
-    const nst = nodeStatus(n.nodeid);
-    const dot = h('span.dot', { class: nst === 'online' ? 'on' : nst === 'offline' ? 'off' : '', title: STATUS_LABEL[nst] + (hs.last ? `, last heartbeat ${ago(hs.last)}` : '') });
     const on = NODE_PICK.has(n.nodeid);
     tb.append(h('tr', { class: (i === nodeSel ? 'sel' : '') + (on ? ' picked' : ''), onclick: () => go('node', n.nodeid) },
       picking ? h('td.pick', { onclick: (e) => e.stopPropagation() }, selBox(on, `Select ${n.node_name || n.nodeid}`, (v, shift) => { rangeToggle(res, i, shift ? nodePickLast : null, v, NODE_PICK, (x) => x.nodeid); nodePickLast = i; redraw(); })) : null,
-      h('td.st', dot), h('td.nm', { html: mark(n.node_name || '(unnamed)', nodeQuery) }),
-      h('td.ds', { title: [n.node_desc, ...(n.tags || []).map((t) => `${t.key}: ${t.value}`)].filter(Boolean).join('\n') }, h('div.in', h('div', { html: mark(n.node_desc || '', nodeQuery) }), (n.tags || []).length ? h('div.tg', (n.tags || []).slice(0, 3).map((t) => h('span.tag', { html: mark(`${t.key}: ${t.value}`, nodeQuery) }))) : null)),
+      h('td.nm', { title: n.node_desc || null }, h('div.in', tile4('chip', familyColor(n)), h('div', h('b', { html: mark(n.node_name || '(unnamed)', nodeQuery) }), n.node_desc ? h('small', { html: mark(n.node_desc, nodeQuery) }) : null))),
       lastSeenCell(n),
-      h('td.mono.dev', { html: mark(n.deviceId || '', nodeQuery) }),
-      h('td.mono.id', { html: mark(short(n.nodeid), nodeQuery) })));
+      h('td.tgs', { title: (n.tags || []).map((x) => `${x.key}: ${x.value}`).join('\n') || null }, (n.tags || []).slice(0, 3).map((x) => h('span.tag', { html: mark(`${x.key}: ${x.value}`, nodeQuery) }))),
+      h('td.mono.dev', { title: n.deviceId || null, html: mark(n.deviceId || '', nodeQuery) }),
+      h('td.mono.id', { title: n.nodeid, html: mark(short(n.nodeid), nodeQuery) })));
   });
   t.append(tb); box.append(h('div.tcard', t));
   if (res.length > 300) box.append(h('p.empty-note', `Showing 300 of ${res.length}. Narrow the search to see the rest.`));
@@ -1536,7 +1532,7 @@ function vsBrowser(opts) {
     clear(tableBox);
     const rows = st.rows.filter((r) => !st.filter || `${r.namespace.id} ${nsLabel(r.namespace)} ${nsDesc(r.namespace)} ${r.key}`.toLowerCase().includes(st.filter) || notesOf(r).includes(squash(st.filter)));
     if (st.errors && st.errors.length) tableBox.append(h('div.errata', h('b', opts.scope === 'global' ? 'Scan failed' : 'Some scans failed'), h('span', opts.scope === 'global' ? st.errors[0][1] : `${st.errors.length} namespace${st.errors.length > 1 ? 's' : ''}: ${st.errors[0][1]}`)));
-    if (opts.scope === 'node' && !opts.fixed && !nodeCache().list.length) { tableBox.append(h('p.empty-note', 'Sync nodes on the Nodes page first. Node keys are scanned node by node.')); return; }
+    if (opts.scope === 'node' && !opts.fixed && !nodeCache().list.length) { tableBox.append(h('p.empty-note', 'Refresh the Nodes page first. Node keys are scanned node by node.')); return; }
     if (opts.scope === 'node' && !opts.fixed && st.total) { const withKeys = new Set(st.rows.map((r) => r.namespace.id)).size; tableBox.append(h('p.var-sum', h('b', String(withKeys)), ` of ${st.total} nodes have keys · ${st.rows.length} keys in total`)); }
     if (opts.scope === 'global' && st.rows.length) { const n = new Set(st.rows.map((r) => r.namespace.id)).size; tableBox.append(h('p.var-sum', h('b', String(st.rows.length)), ` key${st.rows.length === 1 ? '' : 's'} in ${n} namespace${n === 1 ? '' : 's'}`)); }
     if (!st.rows.length) { if (opts.scope === 'global' && st.errors && st.errors.length) return; tableBox.append(h('p.empty-note', opts.scope === 'global' ? 'No global keys in this project yet. Create one below.' : opts.fixed ? 'No keys in this node namespace yet.' : 'No node has ValueStore keys yet.')); return; }
@@ -1580,9 +1576,9 @@ function vsBrowser(opts) {
     }
     t.append(tb); tableBox.append(h('div.tcard', t));
   }
-  const head = h('div.vs-bar', filterIn, h('button.btn', { onclick: load }, icon('sync'), 'Rescan'), selectToggle(selKey, () => { draw(); swapSel(); }, () => st.pick.clear()));
+  const head = h('div.vs-bar', filterIn, selectToggle(selKey, () => { draw(); swapSel(); }, () => st.pick.clear()));
   const swapSel = () => { const b = selectToggle(selKey, () => { draw(); swapSel(); }, () => st.pick.clear()); head.lastChild.replaceWith(b); };
-  box.append(head, tableBox, newKeyForm(opts, () => load()));
+  box.append(head, tableBox, newKeyForm(opts, () => load())); box.reload = load;
   setTimeout(load, 0);
   return box;
 }
@@ -1691,7 +1687,8 @@ function commandsPanel(nodeId) {
     { k: 'expiry', label: 'expires in', t: 'num', cap: 'hours', ph: '168 (7 days)' }, { k: 'data', t: 'area', req: true, ph: 'Payload. Binary is base64-encoded for you.' },
   ].filter(Boolean);
   const fid = nodeId ? `cmdsend-${nodeId}` : 'cmdsend';
-  box.append(h('div.vs-bar', statusSel, h('div.push'), h('button.btn', { onclick: () => load() }, icon('sync'), 'Refresh')), listBox, h('div.newkey.sheet', { style: { marginTop: '12px' } }, h('h4', 'Send command'), fieldMap(fid, sendFields),
+  box.reload = load;
+  box.append(h('div.vs-bar', statusSel, h('div.push')), listBox, h('div.newkey.sheet', { style: { marginTop: '12px' } }, h('h4', 'Send command'), fieldMap(fid, sendFields),
     h('div.actions', h('button.btn.primary', { onclick: async () => {
       const v = vals(fid);
       // Anedya wants expiry as an absolute Unix time in milliseconds (the docs say seconds-from-now; the API rejects that).
@@ -1707,48 +1704,97 @@ function commandsPanel(nodeId) {
 PAGES.commands = () => h('div', ...pageHead('commands', 'Commands', 'Project-wide command queue. Commands wait up to their expiry (7 days by default) for the device to fetch them with <code>/v1/commands/next</code> or over MQTT.'),
   commandsPanel(null));
 
+/* Device logs as a serial monitor: newest line at the top, coloured by level.
+   Knows ESP-IDF lines ("W (60210) modbus: text"), a level word in front ("[ERROR] text", "warn: text")
+   and terminal colour codes. Anything else is shown as it came. */
+const LOG_LV = { e: 'e', w: 'w', i: 'i', d: 'd', v: 'd', fatal: 'e', panic: 'e', critical: 'e', error: 'e', err: 'e', warning: 'w', warn: 'w', info: 'i', debug: 'd', trace: 'd', verbose: 'd' };
+function parseLog(raw) {
+  const s = String(raw ?? ''), code = (s.match(/\x1b\[(?:[01];)?3([1-6])m/) || [])[1];
+  const text = s.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').replace(/\s+$/, '');
+  let m = text.match(/^\s*([EWIDV]) (\([^)]*\)) ([^:\n]{1,40}:)([\s\S]*)$/);
+  if (m) return { lv: LOG_LV[m[1].toLowerCase()], parts: [['l', m[1] + ' '], ['u', m[2] + ' '], ['g', m[3]], ['m', m[4]]], text };
+  m = text.match(/^(\s*[[<(]?(fatal|panic|critical|error|err|warning|warn|info|debug|trace|verbose)(?:[\]>)]:?|:|\s*[|-]))([\s\S]*)$/i);
+  if (m) return { lv: LOG_LV[m[2].toLowerCase()], parts: [['l', m[1]], ['m', m[3]]], text };
+  return { lv: { 1: 'e', 3: 'w', 2: 'i' }[code] || '', parts: [['m', text]], text };
+}
+const LOG_MAX = 500;
 function logsPanel(nodeId) {
-  const st = (opUI['logs-' + nodeId] ||= { win: 3600, lines: null });
-  const box = h('div'); const out = h('div'); const seg = h('div.seg'); const upd = h('span.upd');
+  const st = (opUI['logs-' + nodeId] ||= { win: 3600, lines: null, find: '' });
+  const box = h('div.logs4'), seg = h('div.seg', { role: 'group', 'aria-label': 'Time range' }), upd = h('span.upd');
+  const screen = h('div.term4-out', { tabindex: '0', role: 'log', 'aria-label': 'Device logs, newest first' }), count = h('span.term4-n');
+  const jump = h('button.btn.sm.term4-jump', { hidden: true, onclick: () => toTop() });
+  const find = h('input', { value: st.find, placeholder: 'find in these logs', 'aria-label': 'Find in these logs', spellcheck: 'false', autocomplete: 'off', oninput: (e) => { st.find = e.target.value; render(); }, onkeydown: (e) => { if (e.key === 'Escape' && st.find) { e.stopPropagation(); find.value = st.find = ''; render(); } } });
+  let asked = 0, els = new Map(), topDay = null, unseen = 0;   // topDay: the date line above the newest logs
   const lkey = (l) => `${l.timestamp}|${l.log}`;
-  const line = (l, fresh) => h('span.ll', { class: fresh ? 'new' : '' }, h('span.lt', fmtTime(l.timestamp)), '  ', l.log);
-  let pre = null;
+  const hms = (ms) => clock(new Date(ms)), dayOf = (ms) => fmtTime(ms).slice(0, 10);
+  const parsed = (l) => (l._p ||= { ...parseLog(l.log), t: toMs(l.timestamp) || 0 });
+  const atTop = () => screen.scrollTop < 24;
+  const toTop = () => { screen.scrollTop = 0; unseen = 0; jump.hidden = true; };
+  const wanted = (l) => !st.find || parsed(l).text.toLowerCase().includes(st.find.toLowerCase());
+  const lit = (s) => {   // mark what the search found
+    const q = st.find.toLowerCase(); if (!q) return s;
+    const out = []; let i = 0; for (let j; (j = s.toLowerCase().indexOf(q, i)) >= 0; i = j + q.length) out.push(s.slice(i, j), h('mark', s.slice(j, j + q.length)));
+    return [...out, s.slice(i)];
+  };
+  const lineEl = (l, fresh) => {
+    const p = parsed(l), el = h('div.tl', { class: `${p.lv ? 'lv-' + p.lv : ''}${fresh ? ' new' : ''}` }, h('time', { title: fmtTime(p.t) }, hms(p.t)), h('span.tl-m', p.parts.map(([k, s]) => h(`span.${k}`, lit(s)))));
+    els.set(l, el); return el;
+  };
+  const dayEl = (d) => { const el = h('div.tl-day', d); el.dataset.d = d; return el; };
+  const putTop = (l) => {
+    const d = dayOf(parsed(l).t);
+    if (!topDay || topDay.dataset.d !== d) { topDay = dayEl(d); screen.prepend(topDay); }
+    topDay.after(lineEl(l, true));
+  };
+  const tally = () => { const all = (st.lines || []).length; count.textContent = els.size === all ? `${all} lines` : `${els.size} of ${all} lines`; };
+  const say = (...kids) => { els = new Map(); topDay = null; clear(screen).append(h('div.tl-say', ...kids)); };
   const render = () => {
-    clear(out); pre = null;
-    if (!st.lines.length) { out.append(h('p.empty-note', 'No logs in this window.')); return; }
-    pre = h('pre.code.logs', st.lines.map((l) => line(l)));
-    out.append(pre);
+    if (!st.lines) return;
+    const show = st.lines.filter(wanted); els = new Map(); topDay = null; clear(screen);
+    if (!show.length) say(st.lines.length ? 'No line matches.' : 'No logs in this window.');
+    else {
+      let day = '';
+      for (const l of show) { const d = dayOf(parsed(l).t); if (d !== day) { day = d; const el = dayEl(d); topDay ||= el; screen.append(el); } screen.append(lineEl(l)); }
+      if (st.lines.length >= LOG_MAX) screen.append(h('div.tl-say', `Only the latest ${LOG_MAX} lines are loaded.`));
+      toTop();
+    }
+    tally();
   };
   const load = async (quiet) => {
-    if (!quiet || !st.lines) clear(out).append(h('p.empty-note', 'Loading logs…'));
-    const e = await api('/v1/logs/getLogs', { nodeid: nodeId, from: safeNow() - st.win * 1000, to: safeNow(), order: 'desc', limit: 500 }, { section: 'nodes', quiet: true });
+    const ask = ++asked;
+    if (!st.lines) say('Loading logs…');
+    const e = await api('/v1/logs/getLogs', { nodeid: nodeId, from: safeNow() - st.win * 1000, to: safeNow(), order: 'desc', limit: LOG_MAX }, { section: 'nodes', quiet: true });
+    if (ask !== asked) return;   // the window changed meanwhile
     if (!e.ok) {
       if (quiet && st.lines) { upd.textContent = `Refresh failed: ${errText(e)}`; return; }
-      clear(out).append(h('div.errata', h('b', 'Failed'), h('span', errText(e)))); return;
+      st.lines = null; say(h('span.bad', `Could not read the logs: ${errText(e)}`)); count.textContent = ''; return;
     }
     const d = e.json.data || [];
-    if (quiet && st.lines && pre && pre.isConnected) {
-      // Prepend only the new lines so a reader scrolled further down stays in place.
-      const had = new Set(st.lines.map(lkey));
-      const fresh = d.filter((l) => !had.has(lkey(l)));
-      if (fresh.length) {
-        const h0 = pre.scrollHeight, top = pre.scrollTop;
-        pre.prepend(...fresh.map((l) => line(l, true)));
-        if (top > 0) pre.scrollTop = top + (pre.scrollHeight - h0);
-        while (pre.childNodes.length > 500) pre.lastChild.remove();
-      }
-      st.lines = fresh.concat(st.lines).slice(0, 500);
-      upd.textContent = `Updated ${clock()}${fresh.length ? ` · ${fresh.length} new` : ''}`;
+    if (quiet && st.lines && st.lines.length) {
+      const had = new Set(st.lines.map(lkey)), fresh = d.filter((l) => !had.has(lkey(l)));
+      upd.textContent = `Updated ${clock()}${fresh.length ? `, ${fresh.length} new` : ''}`;
+      if (!fresh.length) return;
+      const follow = atTop(), inOrder = parsed(fresh[fresh.length - 1]).t >= parsed(st.lines[0]).t && !!topDay;
+      st.lines = fresh.concat(st.lines); if (!inOrder) st.lines.sort((x, y) => parsed(y).t - parsed(x).t);
+      const gone = st.lines.splice(LOG_MAX);
+      if (!inOrder) { const top = screen.scrollTop; render(); if (!follow) screen.scrollTop = top; return; }
+      // Add above and trim below, so a selection or a reader further down stays put.
+      for (const l of gone) { const el = els.get(l); if (el) { el.remove(); els.delete(l); } }
+      const h0 = screen.scrollHeight, top = screen.scrollTop, shown = fresh.filter((l) => st.lines.includes(l) && wanted(l));
+      for (const l of shown.slice().reverse()) putTop(l);
+      tally();
+      if (follow) toTop(); else if (shown.length) { screen.scrollTop = top + (screen.scrollHeight - h0); unseen += shown.length; clear(jump).append(`${unseen} new`, icon('fold')); jump.hidden = false; }
       return;
     }
-    st.lines = d;
-    upd.textContent = `Updated ${clock()}`;
-    render();
+    st.lines = d; upd.textContent = `Updated ${clock()}`; render();
   };
+  screen.addEventListener('scroll', () => { if (!jump.hidden && atTop()) { unseen = 0; jump.hidden = true; } }, { passive: true });
   const drawSeg = () => { clear(seg); for (const [l, sec] of [['15 min', 900], ['1 hour', 3600], ['24 hours', 86400], ['7 days', 604800]]) seg.append(h('button', { 'aria-pressed': String(st.win === sec), onclick: () => { st.win = sec; drawSeg(); load(); } }, l)); };
-  drawSeg();
-  box.append(h('div.vs-bar', seg, h('button.btn', { onclick: () => load() }, icon('sync'), 'Refresh'), autoRefresh('logs', AR_LOGS, box, () => load(true)), upd), out);
-  setTimeout(() => load(), 0);
+  drawSeg(); tally();
+  box.append(h('div.vs-bar', seg, h('div.push'), upd, autoRefresh('logs', AR_LOGS, box, () => load(true)),
+      h('button.btn', { title: 'Copy the lines shown', 'aria-label': 'Copy the lines shown', onclick: () => { const l = (st.lines || []).filter(wanted); copy(l.map((x) => `${fmtTime(parsed(x).t)}  ${parsed(x).text}`).join('\n'), `${l.length} lines copied`); } }, icon('copy'))),
+    h('div.term4', screen, jump, h('label.term4-in', h('span', { 'aria-hidden': 'true' }, '/'), find, count)));
+  setTimeout(() => { render(); load(); }, 0); box.reload = () => load();
   return box;
 }
 function childPanel(parentId) {
@@ -1831,13 +1877,14 @@ async function scanVarActivity(vars, progress) {
 
 PAGES.variables = () => {
   const box = h('div');
-  const load = async () => {
+  const load = async (full) => {
     clear(box).append(h('p.empty-note', 'Loading…'));
     let vs; try { vs = await getVariables(true); } catch (e) { clear(box).append(h('div.errata', h('b', 'Failed'), h('span', e.message))); return; }
     list = vs; draw();
     const va = nodeCache().varAct;
-    if (prof().apiKey && (!va || Date.now() - va.at > 15 * 60e3)) scan();
+    if (prof().apiKey && !scanning && (full || !va || Date.now() - va.at > 15 * 60e3)) return scan();
   };
+  box.reload = () => load(true);
   let list = [], q = '', last = null, scanning = '', sort = S.varSort || 'most';
   const scan = async () => {
     scanning = 'Starting…'; draw();
@@ -1863,7 +1910,6 @@ PAGES.variables = () => {
     const sortSel = h('label.inline-label', 'Sort', h('select', { onchange: (e) => { sort = S.varSort = e.target.value; saveState(); draw(); } },
       [['most', 'Most data'], ['least', 'Least data'], ['recent', 'Last data'], ['id', 'Identifier']].map(([v, l]) => h('option', { value: v, selected: sort === v }, l))));
     box.append(h('div.vs-bar', filt, sortSel,
-      h('button.btn', { onclick: scan, disabled: !!scanning }, icon('sync'), scanning ? 'Scanning' : 'Rescan activity'),
       selectToggle('variables', () => draw(), () => pick.clear())));
 
     /* activity summary */
@@ -1955,7 +2001,7 @@ PAGES.ota = () => {
         h('td.x', /active|running|scheduled|pending/i.test(x.status) ? h('button.btn.sm.danger', { onclick: async (ev) => { if (ev.target.textContent !== 'Confirm abort') { ev.target.textContent = 'Confirm abort'; return; } const r = await api('/v1/deployments/abort', { deploymentId: x.deploymentId }, { section: 'ota' }); toast(r.ok ? 'Aborted' : errText(r)); loadDeps(); } }, 'Abort') : null))))));
     if (!d.length) deps.append(h('p.empty-note', 'No deployments.'));
   };
-  setTimeout(() => { loadAssets(); loadDeps(); }, 0);
+  setTimeout(() => { loadAssets(); loadDeps(); }, 0); assets.reload = () => Promise.all([loadAssets(), loadDeps()]);
   return h('div', ...pageHead('ota', 'OTA & assets', 'Firmware assets and rollouts. Upload and new deployments are in the Platform API reference under Asset Management and OTA Deployments.'),
     panel('Assets', null, h('div', assets, detail)), panel('Deployments', null, deps));
 };

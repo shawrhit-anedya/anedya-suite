@@ -14,6 +14,7 @@ function buildRail() {
       const g = GROUPS[id], badge = h('span.c');
       const head = h('button.bm-head', { onclick: () => {
         if (!g) return go(id);
+        if (S.sideMin) return sideFly(id, head);
         if (BM.open.has(id) && groupOf(S.page) === id) { BM.open.delete(id); return renderRail(); }
         BM.open.add(id); if (groupOf(S.page) === id) renderRail(); else go((S.lastTab || {})[id] || g.tabs[0][0]);
       } }, icon(ic), h('span.tt', label), badge, g ? h('span.bm-chev', { 'aria-hidden': 'true' }, icon('chevron')) : null);
@@ -44,9 +45,59 @@ renderRail = function () {
     if (on && !it.body) it.head.setAttribute('aria-current', 'page'); else it.head.removeAttribute('aria-current');
     if (it.body) { it.head.setAttribute('aria-expanded', String(open)); it.body.inert = !open; }
     it.badge.textContent = id === 'bench' && (SIM.timer || TS.running) ? 'running' : id === 'nodes' && nodeCache().list.length ? nodeCache().list.length : id === 'commands' && pending ? pending : '';
+    it.head.classList.toggle('run', it.badge.textContent === 'running');
     for (const k of it.kids) { const here = k.pid === S.page; k.line.style.strokeDashoffset = here ? 0 : 1; k.line.style.opacity = here ? 1 : 0; k.b.classList.toggle('on', here); if (here) k.b.setAttribute('aria-current', 'page'); else k.b.removeAttribute('aria-current'); }
   }
 };
+
+/* ---- collapsed sidebar: icons only; a section's pages open in a small menu beside its icon */
+let flyEl = null, flyShut = { id: null, at: 0 };
+function sideFly(id, head) {
+  if (flyShut.id === id && performance.now() - flyShut.at < 300) { flyShut.id = null; return; }   // the same click just closed it
+  const g = GROUPS[id], el = flyEl = h('div.side-fly', { popover: 'auto', role: 'group', 'aria-label': g.title }, h('b', g.title),
+    g.tabs.map(([pid, t]) => h('button.bm-item', { class: pid === S.page ? 'on' : '', 'aria-current': pid === S.page ? 'page' : null, onclick: () => { el.hidePopover(); go(pid); } }, t)));
+  el.style.setProperty('--sec', cvar(SEC4[id])); document.body.append(el);
+  el.addEventListener('toggle', (e) => { if (e.newState === 'closed') { el.remove(); if (flyEl === el) flyEl = null; } });
+  el.addEventListener('beforetoggle', (e) => { if (e.newState === 'closed') flyShut = { id, at: performance.now() }; });
+  el.addEventListener('keydown', (e) => { const d = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0; if (!d) return; e.preventDefault(); const b = [...el.querySelectorAll('button')]; b[(b.indexOf(document.activeElement) + d + b.length) % b.length].focus(); });
+  el.showPopover(); const at = head.getBoundingClientRect();
+  el.style.left = `${at.right + 12}px`; el.style.top = `${Math.max(8, Math.min(at.top - 4, innerHeight - el.offsetHeight - 8))}px`;
+  (el.querySelector('.on') || el.querySelector('button')).focus();
+}
+const sideBtn = h('button.side-btn', { onclick: () => setSide(!S.sideMin) }, icon('side'), h('span', 'Collapse')); $('.side').append(h('div.side-end', sideBtn));
+function drawSide() {
+  const min = !!S.sideMin, what = min ? 'Expand sidebar' : 'Collapse sidebar'; $('#shell').classList.toggle('side-min', min);
+  sideBtn.title = `${what} (${MOD} B)`; sideBtn.setAttribute('aria-label', what); sideBtn.setAttribute('aria-expanded', String(!min));
+  for (const { head } of Object.values(BM.el || {})) { const t = head.querySelector('.tt').textContent, c = head.querySelector('.c').textContent; if (min) { head.title = c ? `${t}, ${c}` : t; head.setAttribute('aria-label', head.title); } else { head.removeAttribute('title'); head.removeAttribute('aria-label'); } }
+}
+function setSide(min) { S.sideMin = min; if (flyEl) flyEl.hidePopover(); menuClose(); saveState(); drawSide(); }
+const _railMin = renderRail; renderRail = function () { _railMin(); drawSide(); };
+const _headMin = renderHead; renderHead = function () { _headMin(); const p = $('#profilePick'); p.dataset.i = ([...(prof().name || 'Untitled').trim()][0] || 'U').toUpperCase(); if (!p.title) p.title = `Profile: ${prof().name || 'Untitled'}`; };
+document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') { e.preventDefault(); setSide(!S.sideMin); } });
+
+/* ---- one Refresh button, in the same place on every page that shows live data */
+const REFRESH = new Set(['nodes', 'node', 'variables', 'vs-global', 'vs-node', 'commands', 'ota']);
+async function refreshPage() {
+  if (S.page === 'nodes') { await syncNodes(); if (runState().syncErr) toast('Refresh failed'); return; }
+  const id = S.pageArg, part = [...$('#page').querySelectorAll('div')].find((e) => e.reload);
+  if (S.page !== 'node') return part && part.reload();
+  const tab = S.nodeTab, read = api('/v1/node/details', { nodes: [id] }, { section: 'nodes', quiet: true });
+  if (part) await Promise.all([part.reload(), refreshNodeHealth(id)]);
+  const e = await read, d = e.ok && e.json.data && e.json.data[id], n = nodeById(id);
+  if (d && n) { Object.assign(n, d); delete n._hay; saveNodes(); }
+  if (!e.ok) toast(`Refresh failed: ${errText(e)}`);
+  if (!part && S.page === 'node' && S.pageArg === id && S.nodeTab === tab) { (opUI['act-' + id] ||= { counts: null, err: null }).at = 0; renderPage(); }
+}
+const _renderRefresh = renderPage;
+renderPage = function () {
+  _renderRefresh(); const head = $('#page .page-head'); if (!head || !REFRESH.has(S.page) || !prof().apiKey) return;
+  const b = h('button.btn.refresh4', { title: `Refresh (${MOD} R)`, onclick: async () => {
+    if (b.disabled) return; b.disabled = true; b.classList.add('busy'); b.setAttribute('aria-busy', 'true');
+    try { await refreshPage(); } catch (e) { toast(`Refresh failed: ${e.message || e}`); } finally { b.disabled = false; b.classList.remove('busy'); b.removeAttribute('aria-busy'); }
+  } }, icon('sync'), 'Refresh');
+  head.append(b);
+};
+document.addEventListener('keydown', (e) => { if (e.key !== 'F5' && !((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'r')) return; e.preventDefault(); const b = $('#page .refresh4'); if (b && !$('dialog[open]')) b.click(); });
 
 /* ---- ribbon: scrub to read any hour */
 function activityRibbon({ data, label, unit, index }) {
